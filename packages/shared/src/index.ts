@@ -12,6 +12,7 @@ export * from './join.ts';
 export * from './lessons.ts';
 export * from './modules.ts';
 export * from './overview.ts';
+export * from './photos.ts';
 export * from './reportForm.ts';
 export * from './reports.ts';
 export * from './schedule.ts';

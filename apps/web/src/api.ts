@@ -37,7 +37,7 @@ async function request(path: string, body?: unknown, headers: Record<string, str
     res = await fetch(`/api${path}`, body === undefined ? { headers, signal } : {
       signal,
       method,
-      headers: { ...headers, 'Content-Type': body instanceof Blob ? 'application/pdf' : 'application/json' },
+      headers: { ...headers, 'Content-Type': body instanceof Blob ? (body.type === 'image/jpeg' ? body.type : 'application/pdf') : 'application/json' },
       body: body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
@@ -64,7 +64,7 @@ export async function post<T>(path: string, body: unknown, schema: ZodType<T>): 
 }
 
 /** For changes that send nothing back. */
-export async function send(path: string, body: unknown = {}, method: 'POST' | 'PUT' | 'PATCH' = 'POST'): Promise<void> {
+export async function send(path: string, body: unknown = {}, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'POST'): Promise<void> {
   await request(path, body, {}, method);
 }
 

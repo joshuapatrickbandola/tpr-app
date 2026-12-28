@@ -2,6 +2,7 @@ import {
   actorFor,
   assignSchema,
   can,
+  cleanPhoto,
   createSessionSchema,
   decideHeldSchema,
   fileKindSchema,
@@ -9,6 +10,7 @@ import {
   joinRequestSchema,
   joinSchema,
   LARGEST_PDF,
+  LARGEST_PHOTO,
   looksLikePdf,
   moveGroupSchema,
   recordAssessmentSchema,
@@ -36,6 +38,7 @@ import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './
 import { describeMe, listVersions } from './me';
 import { listMyModules } from './modules';
 import { getOverview } from './overview';
+import { openPhoto, removePhoto, savePhoto } from './photos';
 import { getReportForm } from './reports';
 import { createSession, getSessionList } from './sessions';
 import { getSyllabus } from './syllabus';
@@ -46,7 +49,7 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   DATABASE_URL?: string;
   ALLOWED_EMAIL_DOMAIN: string;
-  /** The private bucket for PDFs. */
+  /** The private bucket for PDFs and photos. */
   FILES?: FileStore;
 }
 
@@ -60,6 +63,7 @@ const NONCE_SECONDS = 60 * 60;
 const NOT_FOUND = { error: 'Not found.' };
 const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 const NO_FILES = { error: 'File storage is not set up.' };
+const NOT_A_PHOTO = { error: "This photo couldn't be used. Choose a JPEG or PNG." };
 const TUTOR_ONLY = { error: 'Switch to your tutor view first.' };
 const NOT_VALID = { error: 'This request is not valid.' };
 const TRY_AGAIN = "Sign-in didn't work. Please try again.";
@@ -161,13 +165,13 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   });
 
   // Everything inside a version. The role is checked here on every request, from the database.
-  // Staff send "X-View: tutor" to act as a tutor. It can only lower their access.
+  // Staff send "X-View: tutor" to act as a tutor, or "?view=tutor" for pictures. It can only lower their access.
   const version = new Hono<AppEnv>();
   version.use(signedIn, async (c, next) => {
     const { db, user } = c.var;
     const versionId = Number(c.req.param('versionId'));
     const role = (await listVersions(db, user.id)).find((v) => v.id === versionId);
-    const actor = role && actorFor(role, c.req.header('X-View') === 'tutor');
+    const actor = role && actorFor(role, (c.req.header('X-View') ?? c.req.query('view')) === 'tutor');
     if (!actor) return c.json(NOT_FOUND, 404);
     c.set('access', { versionId, userId: user.id, actor });
     return next();
@@ -333,6 +337,39 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   version.get(`/tutees/:id{${UUID}}`, async (c) => {
     const tutee = await getTutee(c.var.db, c.var.access, c.req.param('id').toLowerCase());
     return tutee ? c.json(tutee) : c.json(NOT_FOUND, 404);
+  });
+
+  version.get(`/tutees/:id{${UUID}}/photo`, async (c) => {
+    if (!c.env.FILES) return c.json(NO_FILES, 500);
+    const photo = await openPhoto(c.var.db, c.env.FILES, c.var.access, c.req.param('id').toLowerCase());
+    if (!photo) return c.json(NOT_FOUND, 404);
+    return c.body(photo.body, 200, {
+      'Content-Type': 'image/jpeg',
+      'Content-Length': String(photo.size),
+      'X-Content-Type-Options': 'nosniff',
+    });
+  });
+
+  version.put(`/tutees/:id{${UUID}}/photo`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'managePeople')) return c.json(NOT_FOUND, 404);
+    if (!c.env.FILES) return c.json(NO_FILES, 500);
+    const size = Number(c.req.header('Content-Length') ?? NaN);
+    // The app shrinks photos first, so a large one didn't come from it.
+    if (c.req.header('Content-Type') !== 'image/jpeg' || !(size > 0 && size <= LARGEST_PHOTO)) return c.json(NOT_A_PHOTO, 400);
+    const photo = cleanPhoto(new Uint8Array(await c.req.arrayBuffer()));
+    if (!photo || photo.length > LARGEST_PHOTO) return c.json(NOT_A_PHOTO, 400);
+    const tuteeId = c.req.param('id').toLowerCase();
+    const result = await savePhoto(db, c.env.FILES, access, { tuteeId, data: photo.buffer, consent: c.req.query('consent') === 'yes' });
+    if (result === 'no_tutee') return c.json(NOT_FOUND, 404);
+    return result === 'saved' ? c.body(null, 204) : c.json({ error: "A photo needs a parent's written consent." }, 409);
+  });
+
+  version.delete(`/tutees/:id{${UUID}}/photo`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'managePeople')) return c.json(NOT_FOUND, 404);
+    if (!c.env.FILES) return c.json(NO_FILES, 500);
+    return (await removePhoto(db, c.env.FILES, access, c.req.param('id').toLowerCase())) ? c.body(null, 204) : c.json(NOT_FOUND, 404);
   });
 
   version.get(`/tutees/:id{${UUID}}/reports/:sessionId{[0-9]{1,9}}/:subject{math|english}`, async (c) => {

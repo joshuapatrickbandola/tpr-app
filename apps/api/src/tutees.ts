@@ -44,9 +44,9 @@ export async function visibleSubjects(
 export async function listTutees(db: Database, access: Access): Promise<TuteeList> {
   const { current } = await listSessions(db, access.versionId, new Date());
   const visible = await visibleTutees(db, access, current);
-  const tutees = await select<TuteeSummary>(
+  const tutees = await select<TuteeSummary & { hasPhoto: boolean }>(
     db,
-    `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade
+    `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade, t.photo_key IS NOT NULL AS "hasPhoto"
      FROM enrollments e JOIN tutees t ON t.id = e.tutee_id
      WHERE e.version_id = $1 AND e.left_at IS NULL AND ($2::uuid[] IS NULL OR t.id = ANY ($2::uuid[]))
      ORDER BY e.grade, t.last_name, t.first_name`,

@@ -12,7 +12,7 @@ export const tuteeListSchema = z.object({
   /** The number of the current session, which decides whose tutees are whose. Null before the first one. */
   session: z.number().nullable(),
   /** `subjects` holds only the ones this person may see. */
-  tutees: z.array(tuteeSummarySchema.extend({ subjects: z.array(z.enum(['math', 'english'])) })),
+  tutees: z.array(tuteeSummarySchema.extend({ hasPhoto: z.boolean(), subjects: z.array(z.enum(['math', 'english'])) })),
 });
 export type TuteeList = z.infer<typeof tuteeListSchema>;
 

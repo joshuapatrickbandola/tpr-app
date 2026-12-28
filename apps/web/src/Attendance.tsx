@@ -5,7 +5,7 @@ import { Problems, useOutbox } from './Outbox';
 import { Count, Loading, Screen, Seg } from './Screen';
 import { entryKey, isMark, markKey, submitMarks } from './store';
 import { newestOwn, sync, useSync } from './sync';
-import { Initials } from './Tutees';
+import { Initials } from './Photo';
 import { TutorMarks, type TutorMark } from './TutorMarks';
 import { GRADES, gradeNow, useBoard } from './useBoard';
 

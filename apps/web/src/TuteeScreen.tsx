@@ -4,8 +4,8 @@ import { Link, useLocation, useParams } from 'react-router';
 import { get, messageOf } from './api';
 import { groupCode, lessonName, SUBJECTS, TIERS } from './labels';
 import { MoveGroups } from './MoveGroups';
+import { Avatar, EditPhoto } from './Photo';
 import { Loading, Screen } from './Screen';
-import { Initials } from './Tutees';
 import { useLoad } from './useLoad';
 
 const PRESENCE = { present: 'Present', absent: 'Absent' };
@@ -14,10 +14,10 @@ const PRESENCE = { present: 'Present', absent: 'Absent' };
 export function TuteeScreen({ version, tutorView }: { version: Me['versions'][number]; tutorView: boolean }) {
   const { tuteeId } = useParams();
   const from = (useLocation().state as { back?: string } | null)?.back;
-  const [moves, setMoves] = useState(0);
+  const [changes, setChanges] = useState(0);
   const back = from ?? `/v/${version.id}/tutees`;
   const path = `/v/${version.id}/tutees/${tuteeId}`;
-  const { data: tutee, error, retry } = useLoad(path, tuteeProfileSchema, tutorView, { refresh: moves });
+  const { data: tutee, error, retry } = useLoad(path, tuteeProfileSchema, tutorView, { refresh: changes });
   if (!tutee) {
     return (
       <Screen title="Tutee" back={back}>
@@ -35,12 +35,16 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
       back={back}
     >
       <div className="who">
-        <Initials tutee={tutee} big />
+        <Avatar versionId={version.id} tutorView={tutorView} tutee={tutee} big />
         <div>
           <b>
             {tutee.firstName} {tutee.lastName}
           </b>
-          {!tutee.hasPhoto && <p className="mute">No photo yet</p>}
+          {actor && can(actor, 'managePeople') ? (
+            <EditPhoto key={tutee.id} path={path} hasPhoto={tutee.hasPhoto} onChange={() => setChanges((n) => n + 1)} />
+          ) : (
+            !tutee.hasPhoto && <p className="mute">No photo yet</p>
+          )}
         </div>
       </div>
       {tutee.subjects.map((s) => (
@@ -64,7 +68,7 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
           </div>
         )}
       </dl>
-      {tutee.groupSizes && <MoveGroups key={`groups ${tutee.id}`} tutee={tutee} path={path} onChange={() => setMoves((n) => n + 1)} />}
+      {tutee.groupSizes && <MoveGroups key={`groups ${tutee.id}`} tutee={tutee} path={path} onChange={() => setChanges((n) => n + 1)} />}
       {actor && can(actor, 'seePrivateDetails') && (
         <PrivateDetails key={tutee.id} path={`${path}/private`} withAddress={can(actor, 'seeAddress')} />
       )}

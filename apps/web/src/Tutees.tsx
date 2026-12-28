@@ -1,6 +1,7 @@
 import { tuteeListSchema } from '@tpr/shared';
 import { Link } from 'react-router';
 import { SUBJECTS } from './labels';
+import { Avatar } from './Photo';
 import { Loading, Screen } from './Screen';
 import { useLoad } from './useLoad';
 
@@ -27,7 +28,7 @@ export function Tutees({ versionId, asTutor, tutorView }: { versionId: number; a
           {tutees.map((t) => (
             <li key={t.id}>
               <Link to={t.id} className="report-row">
-                <Initials tutee={t} />
+                <Avatar versionId={versionId} tutorView={tutorView} tutee={t} />
                 <span className="grow">
                   {t.lastName}, {t.firstName}
                   <span className="row-sub">Grade {t.grade}</span>
@@ -40,15 +41,5 @@ export function Tutees({ versionId, asTutor, tutorView }: { versionId: number; a
       )}
       {asTutor && <p className="mute">You see only the tutees and subjects assigned to you this session.</p>}
     </Screen>
-  );
-}
-
-/** Stands in for the photo, which comes in Phase 6. */
-export function Initials({ tutee, big }: { tutee: { firstName: string; lastName: string }; big?: boolean }) {
-  return (
-    <span className={big ? 'avatar big' : 'avatar'} aria-hidden="true">
-      {tutee.firstName[0]}
-      {tutee.lastName[0]}
-    </span>
   );
 }

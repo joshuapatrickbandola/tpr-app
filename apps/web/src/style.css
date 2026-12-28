@@ -228,9 +228,12 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
   color: var(--black-3);
   font-size: 12px;
 }
+img.avatar { object-fit: cover; }
 .avatar.big { width: 84px; height: 84px; font-size: 26px; font-weight: 300; }
 .who { display: flex; align-items: center; gap: 16px; }
 .who b { font-size: 16px; }
+.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 12px; font-weight: 400; }
+.tick input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--black-1); }
 .steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 7px; }
 .steps i { height: 3px; background: #dddddd; }
 .steps i.on { background: var(--black-1); }
