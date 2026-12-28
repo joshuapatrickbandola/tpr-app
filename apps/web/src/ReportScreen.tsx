@@ -4,18 +4,19 @@ import {
   PARTICIPATION,
   PLAN_HELPED,
   reportFormSchema,
+  syncResponseSchema,
   toggleOption,
   UNDERSTANDING,
   WORKSHEET,
   type Question,
   type Readiness,
+  type ReportAnswers,
   type ReportDraft,
   type ReportForm,
-  type SaveReport,
+  type SyncRequest,
 } from '@tpr/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { z } from 'zod';
 import { messageOf, post } from './api';
 import { numbered, PickAny, PickOne } from './Choices';
 import { newDraft, readDraft, removeDraft, writeDraft, type DraftPlace, type StoredDraft } from './drafts';
@@ -23,8 +24,6 @@ import { groupCode, lessonName, longDate, SUBJECTS, TIERS } from './labels';
 import { ReportDetail } from './ReportDetail';
 import { Loading, Screen } from './Screen';
 import { useLoad } from './useLoad';
-
-const savedSchema = z.object({ version: z.number() });
 
 interface Props {
   account: string;
@@ -108,6 +107,8 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
   const [kept, setKept] = useState(true); // the device could store the draft
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // A second tap sends the same work again, so the server can tell it isn't new.
+  const attempt = useRef<{ mutationId: string; submittedAt: string }>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const { answers } = draft;
   const { tutee, report } = form;
@@ -125,6 +126,7 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
   function change(changes: Partial<ReportDraft>) {
     setTouched(true);
     setError('');
+    attempt.current = null;
     setDraft((d) => ({ ...d, answers: { ...d.answers, ...changes } }));
   }
   const toggle = (id: number) => change({ optionIds: toggleOption(answers.optionIds, id, form.options) });
@@ -147,29 +149,49 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
       errorRef.current?.scrollIntoView({ block: 'center' });
       return;
     }
-    const submittedAt = new Date().toISOString();
-    const body: SaveReport = {
-      ...(answers as SaveReport), // missingAnswers checked that nothing required is null
-      id: draft.id,
-      sessionId: form.session.id,
-      tuteeId: tutee.id,
-      subject: form.subject,
-      baseVersion: savedVersion,
-      openedAt: draft.openedAt,
-      submittedAt,
-      sentAt: submittedAt,
+    attempt.current ??= { mutationId: crypto.randomUUID(), submittedAt: new Date().toISOString() };
+    const { mutationId, submittedAt } = attempt.current;
+    const body: SyncRequest = {
+      sentAt: new Date().toISOString(),
+      entries: [
+        {
+          mutationId,
+          kind: 'report',
+          report: {
+            ...(answers as ReportAnswers), // missingAnswers checked that nothing required is null
+            id: draft.id,
+            sessionId: form.session.id,
+            tuteeId: tutee.id,
+            subject: form.subject,
+            baseVersion: savedVersion,
+            openedAt: draft.openedAt,
+            submittedAt,
+          },
+        },
+      ],
     };
     setBusy(true);
     setError('');
     try {
-      await post(`/v/${place.versionId}/reports`, body, savedSchema, tutorView);
-      removeDraft(place);
-      const message = `${report ? 'Changes saved' : 'Report sent'} for ${tutee.firstName}, ${SUBJECTS[form.subject]}.`;
-      void navigate(back, { state: { message } });
+      const { results } = await post(`/v/${place.versionId}/sync`, body, syncResponseSchema);
+      const outcome = results[0]!.outcome;
+      if (outcome.status === 'saved') {
+        removeDraft(place);
+        const message = `${report ? 'Changes saved' : 'Report sent'} for ${tutee.firstName}, ${SUBJECTS[form.subject]}.`;
+        void navigate(back, { state: { message } });
+        return;
+      }
+      // Fixing a refused report and tapping Submit again is new work.
+      if (outcome.status !== 'failed') attempt.current = null;
+      setError(
+        outcome.status === 'held'
+          ? `${tutee.firstName} was given to another tutor before this arrived. ERDA has your report and will decide what to do with it.`
+          : outcome.error,
+      );
     } catch (problem) {
       setError(messageOf(problem));
-      setBusy(false);
     }
+    setBusy(false);
   }
 
   const activityIds = choices('activity').map((o) => o.id);

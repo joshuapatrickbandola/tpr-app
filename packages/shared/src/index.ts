@@ -7,5 +7,6 @@ export * from './lessons.ts';
 export * from './reportForm.ts';
 export * from './reports.ts';
 export * from './schedule.ts';
+export * from './sync.ts';
 export * from './tutees.ts';
 export * from './versions.ts';

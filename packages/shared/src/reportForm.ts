@@ -55,10 +55,9 @@ export const saveReportSchema = reportAnswersSchema.extend({
   subject: z.enum(['math', 'english']),
   /** The version these changes started from. 0 for a new report. */
   baseVersion: z.number().int().min(0),
-  /** All three by the device's own clock. */
+  /** Both by the device's own clock. */
   openedAt: z.iso.datetime().nullable(),
   submittedAt: z.iso.datetime(),
-  sentAt: z.iso.datetime(),
 });
 export type SaveReport = z.infer<typeof saveReportSchema>;
 

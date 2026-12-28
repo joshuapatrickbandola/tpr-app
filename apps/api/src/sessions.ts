@@ -29,7 +29,9 @@ export async function listSessions(
 }
 
 /** A session up to the current one. Null if it isn't in this version or hasn't come up yet. */
-export async function reachableSession(db: Database, versionId: number, id: number, now: Date): Promise<Session | null> {
-  const { sessions, current } = await listSessions(db, versionId, now);
+export function findReachable(
+  { sessions, current }: { sessions: Session[]; current: Session | null },
+  id: number,
+): Session | null {
   return sessions.find((s) => s.id === id && current !== null && s.heldOn <= current.heldOn) ?? null;
 }

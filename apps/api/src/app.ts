@@ -1,4 +1,4 @@
-import { actorFor, can, googleSignInSchema, joinRequestSchema, joinSchema, saveReportSchema, type SignInStart } from '@tpr/shared';
+import { actorFor, can, googleSignInSchema, joinRequestSchema, joinSchema, syncRequestSchema, type SignInStart } from '@tpr/shared';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
@@ -10,7 +10,8 @@ import { getTuteeReport } from './history';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
-import { getReportForm, saveReport } from './reports';
+import { getReportForm } from './reports';
+import { sync } from './sync';
 import { getTutee, listTutees, openPrivateDetails, type Access } from './tutees';
 
 export interface Env {
@@ -161,17 +162,6 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     return form ? c.json(form) : c.json(NOT_FOUND, 404);
   });
 
-  version.post('/reports', async (c) => {
-    const { db, access } = c.var;
-    if (!can(access.actor, 'fileAsTutor')) return c.json(TUTOR_ONLY, 403);
-    const body = saveReportSchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: 'Some answers are missing or not valid.' }, 422);
-    const result = await saveReport(db, access, body.data);
-    if (result.ok) return c.json({ version: result.version });
-    if (result.reason === 'not_found') return c.json(NOT_FOUND, 404);
-    return c.json({ error: result.error }, result.reason === 'invalid' ? 422 : 409);
-  });
-
   version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));
 
   // A tutee this person can't see gets the same answer as one who doesn't exist.
@@ -192,6 +182,15 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   version.get(`/tutees/:id{${UUID}}/private`, async (c) => {
     const details = await openPrivateDetails(c.var.db, c.var.access, c.req.param('id').toLowerCase());
     return details ? c.json(details) : c.json(NOT_FOUND, 404);
+  });
+
+  // Outside the group above, because work submitted in time still counts after a version closes.
+  app.post('/v/:versionId{[0-9]{1,9}}/sync', signedIn, async (c) => {
+    const body = syncRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'This request is not valid.' }, 400);
+    const place = { versionId: Number(c.req.param('versionId')), userId: c.var.user.id };
+    const response = await sync(c.var.db, place, new Date(body.data.sentAt), body.data.entries);
+    return response ? c.json(response) : c.json(NOT_FOUND, 404);
   });
 
   app.route('/v/:versionId{[0-9]{1,9}}', version);

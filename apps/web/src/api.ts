@@ -37,8 +37,8 @@ export async function get<T>(path: string, schema: ZodType<T>, tutorView = false
   return schema.parse(await (await request(path, undefined, viewHeader(tutorView))).json());
 }
 
-export async function post<T>(path: string, body: unknown, schema: ZodType<T>, tutorView = false): Promise<T> {
-  return schema.parse(await (await request(path, body, viewHeader(tutorView))).json());
+export async function post<T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> {
+  return schema.parse(await (await request(path, body)).json());
 }
 
 /** For changes that send nothing back. */

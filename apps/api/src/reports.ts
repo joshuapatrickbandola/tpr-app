@@ -1,6 +1,8 @@
 import {
   correctSubmitTime,
+  hasStarted,
   optionProblem,
+  reportAnswersSchema,
   reportEditing,
   reportStatus,
   type FormOption,
@@ -8,10 +10,11 @@ import {
   type ReportForm,
   type SaveReport,
   type Subject,
+  type SyncOutcome,
   type Tier,
 } from '@tpr/shared';
 import { select, type Database } from './database';
-import { reachableSession, type Session } from './sessions';
+import { findReachable, listSessions, type Session } from './sessions';
 import type { Access } from './tutees';
 
 interface Place {
@@ -19,6 +22,10 @@ interface Place {
   tuteeId: string;
   subject: Subject;
 }
+
+type SubmitTime = ReturnType<typeof correctSubmitTime>;
+/** Whose assignments to look in. */
+type Tutor = Pick<Access, 'versionId' | 'userId'>;
 
 interface Assigned {
   firstName: string;
@@ -44,7 +51,7 @@ type SavedReport = Omit<ReportAnswers, 'optionIds'> & {
 };
 
 /** The report for a place, if this tutor may see it. Only looks at their own assignment. */
-async function findReport(db: Database, access: Access, place: Place): Promise<SavedReport | null> {
+async function findReport(db: Database, access: Tutor, place: Place): Promise<SavedReport | null> {
   const [report] = await select<SavedReport>(
     db,
     `SELECT r.id, r.version, r.finished, r.worksheet, r.understanding, r.participation,
@@ -57,16 +64,16 @@ async function findReport(db: Database, access: Access, place: Place): Promise<S
   return report ?? null;
 }
 
-function listOptions(db: Database, access: Access, subject: Subject): Promise<FormOption[]> {
+export function listOptions(db: Database, versionId: number, subject: Subject): Promise<FormOption[]> {
   return select<FormOption>(
     db,
     `SELECT id, question, label, exclusive, needs_assignments AS "needsAssignments", active
      FROM form_options WHERE version_id = $1 AND (subject IS NULL OR subject = $2) ORDER BY question, sort`,
-    [access.versionId, subject],
+    [versionId, subject],
   );
 }
 
-async function findAssigned(db: Database, access: Access, place: Place): Promise<Assigned | null> {
+async function findAssigned(db: Database, access: Tutor, place: Place): Promise<Assigned | null> {
   // A sent report keeps the tier and lesson it had that day.
   const [assigned] = await select<Assigned>(
     db,
@@ -99,12 +106,12 @@ async function findAssigned(db: Database, access: Access, place: Place): Promise
 /** Null when the session, tutee and subject aren't this tutor's. */
 export async function getReportForm(db: Database, access: Access, place: Place): Promise<ReportForm | null> {
   const now = new Date();
-  const session = await reachableSession(db, access.versionId, place.sessionId, now);
+  const session = findReachable(await listSessions(db, access.versionId, now), place.sessionId);
   if (!session) return null;
   const [assigned, saved, options, plan, others] = await Promise.all([
     findAssigned(db, access, place),
     findReport(db, access, place),
-    listOptions(db, access, place.subject),
+    listOptions(db, access.versionId, place.subject),
     select<{ labels: string[] }>(
       db,
       `SELECT ARRAY(SELECT o.label FROM report_options ro JOIN form_options o ON o.id = ro.option_id
@@ -165,60 +172,121 @@ export async function getReportForm(db: Database, access: Access, place: Place):
   };
 }
 
-export type SaveResult =
-  | { ok: true; version: number }
-  | { ok: false; reason: 'not_found' }
-  | { ok: false; reason: 'refused' | 'conflict' | 'invalid'; error: string };
+/** What saving needs to know, looked up once for a whole batch. */
+export interface SaveContext {
+  versionId: number;
+  userId: string;
+  mutationId: string;
+  /** By the device's clock. */
+  sentAt: Date;
+  receivedAt: Date;
+  /** Null while the person still has access. */
+  accessEndedAt: Date | null;
+  sessions: Session[];
+  current: Session | null;
+  optionsFor: (subject: Subject) => Promise<FormOption[]>;
+}
 
-const CHANGED = 'This report was already saved or changed somewhere else. Go back and open it again to see it.';
+const CONFLICT: SyncOutcome = {
+  status: 'conflict',
+  error: 'This report was already saved or changed somewhere else. Go back and open it again to see it.',
+};
+const refused = (error: string): SyncOutcome => ({ status: 'refused', error });
 
-export async function saveReport(db: Database, access: Access, input: SaveReport): Promise<SaveResult> {
-  const receivedAt = new Date();
-  const session = await reachableSession(db, access.versionId, input.sessionId, receivedAt);
-  if (!session) return { ok: false, reason: 'not_found' };
+export async function saveReport(db: Database, context: SaveContext, input: SaveReport): Promise<SyncOutcome> {
+  const { receivedAt, accessEndedAt } = context;
+  const session = findReachable(context, input.sessionId);
+  if (!session) return refused('This session is not in your version.');
+  if (!hasStarted(session, receivedAt)) return refused('Reports open on the day of the session.');
+  const time = correctSubmitTime(
+    {
+      openedAt: input.openedAt ? new Date(input.openedAt) : null,
+      submittedAt: new Date(input.submittedAt),
+      sentAt: context.sentAt,
+    },
+    receivedAt,
+    session,
+  );
+  if (accessEndedAt && time.submittedAt > accessEndedAt) return refused('You no longer have access to this version.');
+
   const [assigned, saved, options] = await Promise.all([
-    findAssigned(db, access, input),
-    findReport(db, access, input),
-    listOptions(db, access, input.subject),
+    findAssigned(db, context, input),
+    findReport(db, context, input),
+    context.optionsFor(input.subject),
   ]);
-  if (!assigned) return { ok: false, reason: 'not_found' };
-  if (!assigned.moduleTitle) return { ok: false, reason: 'refused', error: 'ERDA needs to set a tier for this tutee first.' };
-
-  const editing = reportEditing(session, saved !== null, receivedAt);
-  if (editing === 'not_yet') return { ok: false, reason: 'refused', error: 'Reports open on the day of the session.' };
-  if (editing === 'closed') return { ok: false, reason: 'refused', error: 'Editing closed on Monday.' };
-  if ((saved?.version ?? 0) !== input.baseVersion) return { ok: false, reason: 'conflict', error: CHANGED };
+  if (!assigned) return holdReport(db, context, input, time, options);
+  if (!assigned.moduleTitle) return refused('ERDA needs to set a tier for this tutee first.');
+  // An edit made in time still counts when it arrives later.
+  if (reportEditing(session, saved !== null, time.submittedAt) === 'closed') return refused('Editing closed on Monday.');
+  if ((saved?.version ?? 0) !== input.baseVersion) return CONFLICT;
 
   const problem = optionProblem(input.optionIds, options, {
     assignmentsAllowed: assigned.assignmentsAllowed,
     alreadyPicked: saved?.optionIds ?? [],
   });
-  if (problem) return { ok: false, reason: 'invalid', error: problem };
+  if (problem) return refused(problem);
 
-  const version = await writeReport(db, access, input, session, receivedAt);
-  return version === null ? { ok: false, reason: 'conflict', error: CHANGED } : { ok: true, version };
+  const version = await writeReport(db, context, input, time);
+  return version === null ? CONFLICT : { status: 'saved', version };
 }
 
 /**
- * Saves the report and its choices in one statement, so it is all saved or not at all.
+ * Keeps a report whose tutee isn't this tutor's any more, for ERDA to accept or dismiss.
+ * Sending it again before ERDA decides replaces the answers.
+ */
+async function holdReport(
+  db: Database,
+  { versionId, userId, mutationId, receivedAt }: SaveContext,
+  input: SaveReport,
+  time: SubmitTime,
+  options: FormOption[],
+): Promise<SyncOutcome> {
+  const problem = optionProblem(input.optionIds, options, { assignmentsAllowed: true, alreadyPicked: input.optionIds });
+  if (problem) return refused(problem);
+  const answers = reportAnswersSchema.parse(input); // drops everything that isn't an answer
+  const rows = await select(
+    db,
+    `WITH held AS (
+       INSERT INTO held_reports (version_id, session_id, tutee_id, subject, tutor_id, answers, opened_at, submitted_at,
+                                 received_at, clock_offset_ms, time_flagged)
+       SELECT $1, $2::int, tutee_id, $4::subject, $5::uuid, $6::jsonb, $7::timestamptz, $8::timestamptz,
+              $9::timestamptz, $10::int, $11::boolean
+       FROM enrollments WHERE version_id = $1 AND tutee_id = $3::uuid
+       ON CONFLICT (session_id, tutee_id, subject, tutor_id) DO UPDATE SET answers = excluded.answers
+       WHERE held_reports.decided_at IS NULL
+       RETURNING id
+     ), logged AS (
+       INSERT INTO mutations (id, user_id, kind, result) SELECT $12::uuid, $5::uuid, 'report', '{"status":"held"}' FROM held
+     )
+     SELECT id FROM held`,
+    [
+      versionId,
+      input.sessionId,
+      input.tuteeId,
+      input.subject,
+      userId,
+      JSON.stringify(answers),
+      time.openedAt?.toISOString() ?? null,
+      time.submittedAt.toISOString(),
+      receivedAt.toISOString(),
+      time.clockOffsetMs,
+      time.flagged,
+      mutationId,
+    ],
+  );
+  return rows.length > 0 ? { status: 'held' } : refused("This tutee isn't assigned to you.");
+}
+
+/**
+ * Saves the report, its choices and the mutation in one statement, so it is all saved or not at all.
  * An edit keeps the first submit time, tier and lesson. Null if someone else got there first.
  */
 async function writeReport(
   db: Database,
-  access: Access,
+  { versionId, userId, mutationId, receivedAt }: SaveContext,
   input: SaveReport,
-  session: Session,
-  receivedAt: Date,
+  time: SubmitTime,
 ): Promise<number | null> {
-  const time = correctSubmitTime(
-    {
-      openedAt: input.openedAt ? new Date(input.openedAt) : null,
-      submittedAt: new Date(input.submittedAt),
-      sentAt: new Date(input.sentAt),
-    },
-    receivedAt,
-    session,
-  );
   const [row] = await select<{ version: number }>(
     db,
     `WITH saved AS (
@@ -248,6 +316,9 @@ async function writeReport(
        INSERT INTO report_options (report_id, option_id)
        SELECT saved.id, picked.id FROM saved, unnest($20::int[]) AS picked (id)
        ON CONFLICT DO NOTHING
+     ), logged AS (
+       INSERT INTO mutations (id, user_id, kind, result)
+       SELECT $21::uuid, $5::uuid, 'report', jsonb_build_object('status', 'saved', 'version', version) FROM saved
      )
      SELECT version FROM saved`,
     [
@@ -255,7 +326,7 @@ async function writeReport(
       input.sessionId,
       input.tuteeId,
       input.subject,
-      access.userId,
+      userId,
       input.finished,
       input.worksheet,
       input.understanding,
@@ -268,9 +339,10 @@ async function writeReport(
       receivedAt.toISOString(),
       time.clockOffsetMs,
       time.flagged,
-      access.versionId,
+      versionId,
       input.baseVersion,
       input.optionIds,
+      mutationId,
     ],
   );
   return row?.version ?? null;

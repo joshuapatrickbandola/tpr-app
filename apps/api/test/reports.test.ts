@@ -1,5 +1,5 @@
 import { seed, setDay, STAFF, TUTORS } from '@tpr/db/testing';
-import { reportFormSchema, type ReportForm, type SaveReport } from '@tpr/shared';
+import { reportFormSchema, syncResponseSchema, type ReportForm, type SaveReport } from '@tpr/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApi } from './helpers';
 
@@ -18,8 +18,9 @@ const load = async (number: number): Promise<ReportForm> =>
 const optionId = async (label: string) =>
   (await one<{ id: number }>(`SELECT id FROM form_options WHERE version_id = ${version} AND label = '${label}' ORDER BY id LIMIT 1`)).id;
 
+type Changes = Partial<SaveReport> & { sentAt?: string; mutationId?: string };
+
 async function answers(number: number, changes: Partial<SaveReport> = {}): Promise<SaveReport> {
-  const now = new Date().toISOString();
   return {
     id: crypto.randomUUID(),
     sessionId: session[number]!,
@@ -35,13 +36,20 @@ async function answers(number: number, changes: Partial<SaveReport> = {}): Promi
     notes: '  Sample note.  ',
     optionIds: [await optionId('Lesson proper'), await optionId('Slower pacing')],
     openedAt: null,
-    submittedAt: now,
-    sentAt: now,
+    submittedAt: new Date().toISOString(),
     ...changes,
   };
 }
-const save = async (number: number, changes: Partial<SaveReport> = {}, who = cookie) =>
-  api.post(`/v/${version}/reports`, await answers(number, changes), who);
+const send = (entries: unknown[], who = cookie, { sentAt = new Date().toISOString(), v = version } = {}) =>
+  api.post(`/v/${v}/sync`, { sentAt, entries }, who);
+const outcomes = async (res: Response | Promise<Response>) =>
+  syncResponseSchema.parse(await (await res).json()).results.map((r) => r.outcome);
+
+/** Sends one report and returns what the server did with it. */
+async function save(number: number, { sentAt, mutationId = crypto.randomUUID(), ...changes }: Changes = {}, who = cookie) {
+  const entry = { mutationId, kind: 'report', report: await answers(number, changes) };
+  return (await outcomes(send([entry], who, { sentAt })))[0]!;
+}
 const saved = () => one<{ n: number }>('SELECT count(*)::int AS n FROM reports').then((r) => r.n);
 
 beforeAll(async () => {
@@ -56,7 +64,7 @@ beforeAll(async () => {
   tutee = (await one<{ tutee_id: string }>(`SELECT tutee_id FROM assignments WHERE tutor_id = '${TUTOR.id}' ORDER BY tutee_id LIMIT 1`)).tutee_id;
 });
 beforeEach(async () => {
-  await api.db.exec(`DELETE FROM reports; UPDATE tutees SET assignments_allowed = true; UPDATE form_options SET active = true`);
+  await api.db.exec(`DELETE FROM reports; DELETE FROM held_reports; UPDATE tutees SET assignments_allowed = true; UPDATE form_options SET active = true`);
   await setDay(api.db, 'saturday');
 });
 afterAll(() => api.db.close());
@@ -91,8 +99,7 @@ describe('the form', () => {
 
 describe('sending a report', () => {
   it('saves it on time, with its choices, tier and lesson', async () => {
-    const res = await save(7);
-    expect(await res.json()).toEqual({ version: 1 });
+    expect(await save(7)).toEqual({ status: 'saved', version: 1 });
     const form = await load(7);
     expect(form.report).toMatchObject({ version: 1, status: 'on_time', finished: 1, worksheet: null, ready: 'yes', notes: 'Sample note.' });
     expect(form.report!.optionIds).toHaveLength(2);
@@ -102,16 +109,16 @@ describe('sending a report', () => {
   it('works for both subjects', async () => {
     const id = (await one<{ tutor_id: string }>(`SELECT tutor_id FROM assignments WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`)).tutor_id;
     await api.db.exec(`UPDATE assignments SET tutor_id = '${TUTOR.id}' WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`);
-    expect((await save(7)).status).toBe(200);
+    expect((await save(7)).status).toBe('saved');
     const english = await one<{ id: number }>(`SELECT id FROM form_options WHERE version_id = ${version} AND label = 'Grammar rules'`);
     const activity = await optionId('Worksheet');
-    expect((await save(7, { subject: 'english', optionIds: [activity, english.id] })).status).toBe(200);
+    expect((await save(7, { subject: 'english', optionIds: [activity, english.id] })).status).toBe('saved');
     expect(await saved()).toBe(2);
     await api.db.exec(`UPDATE assignments SET tutor_id = '${id}' WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`);
   });
 
   it('marks a missing report from a past session as late', async () => {
-    expect((await save(6)).status).toBe(200);
+    expect((await save(6)).status).toBe('saved');
     expect((await load(6)).report?.status).toBe('late');
     expect((await load(6)).editing).toBe('closed');
   });
@@ -119,7 +126,7 @@ describe('sending a report', () => {
   it('is refused before the session day', async () => {
     await setDay(api.db, 'friday');
     expect((await load(7)).editing).toBe('not_yet');
-    expect((await save(7)).status).toBe(409);
+    expect((await save(7)).status).toBe('refused');
     expect(await saved()).toBe(0);
   });
 
@@ -146,19 +153,19 @@ describe('sending a report', () => {
     const foreign = (await one<{ id: number }>(`SELECT id FROM form_options WHERE version_id <> ${version} LIMIT 1`)).id;
     const english = await optionId('Grammar rules');
     for (const optionIds of [[], [takeHome], [activity, none, takeHome], [activity, foreign], [activity, english], [activity, activity]]) {
-      expect((await save(7, { optionIds })).status).toBe(422);
+      expect((await save(7, { optionIds })).status).toBe('refused');
     }
-    expect((await save(7, { optionIds: [activity, takeHome] })).status).toBe(200);
+    expect((await save(7, { optionIds: [activity, takeHome] })).status).toBe('saved');
     await api.db.exec('DELETE FROM reports; UPDATE tutees SET assignments_allowed = false');
-    expect((await save(7, { optionIds: [activity, takeHome] })).status).toBe(422);
-    expect((await save(7, { finished: 4 })).status).toBe(422);
-    expect((await save(7, { ready: 'maybe' as 'yes' })).status).toBe(422);
+    expect((await save(7, { optionIds: [activity, takeHome] })).status).toBe('refused');
+    expect((await save(7, { finished: 4 })).status).toBe('refused');
+    expect((await save(7, { ready: 'maybe' as 'yes' })).status).toBe('refused');
     expect(await saved()).toBe(0);
   });
 
-  it("is refused for another tutor's tutee", async () => {
+  it("doesn't count from another tutor", async () => {
     const other = await api.signInAs(TUTORS[7]!.email);
-    expect((await save(7, {}, other)).status).toBe(404);
+    expect((await save(7, {}, other)).status).toBe('held');
     expect(await saved()).toBe(0);
   });
 });
@@ -168,7 +175,7 @@ describe('editing a report', () => {
     await save(7);
     const before = await one<{ submitted_at: Date }>('SELECT submitted_at FROM reports');
     const worksheet = await optionId('Worksheet');
-    expect(await (await save(7, { baseVersion: 1, ready: 'no', notes: '', optionIds: [worksheet] })).json()).toEqual({ version: 2 });
+    expect(await save(7, { baseVersion: 1, ready: 'no', notes: '', optionIds: [worksheet] })).toEqual({ status: 'saved', version: 2 });
     expect((await load(7)).report).toMatchObject({ version: 2, ready: 'no', notes: '', optionIds: [worksheet] });
     expect(await one('SELECT submitted_at FROM reports')).toEqual(before);
     expect(await saved()).toBe(1);
@@ -177,18 +184,20 @@ describe('editing a report', () => {
   it('is refused from an old version, or as a second new report', async () => {
     await save(7);
     await save(7, { baseVersion: 1, ready: 'no' });
-    expect((await save(7, { baseVersion: 1, ready: 'review' })).status).toBe(409);
-    expect((await save(7, { baseVersion: 0, ready: 'review' })).status).toBe(409);
+    expect((await save(7, { baseVersion: 1, ready: 'review' })).status).toBe('conflict');
+    expect((await save(7, { baseVersion: 0, ready: 'review' })).status).toBe('conflict');
     expect((await load(7)).report).toMatchObject({ version: 2, ready: 'no' });
   });
 
   it('is open through Monday, then closes', async () => {
     await save(7);
     await setDay(api.db, 'monday');
-    expect((await save(7, { baseVersion: 1 })).status).toBe(200);
+    expect((await save(7, { baseVersion: 1 })).status).toBe('saved');
     await setDay(api.db, 'tuesday');
     expect((await load(7)).editing).toBe('closed');
-    expect((await save(7, { baseVersion: 2 })).status).toBe(409);
+    expect((await save(7, { baseVersion: 2 })).status).toBe('refused');
+    const monday = new Date(Date.now() - 86_400_000).toISOString();
+    expect((await save(7, { baseVersion: 2, submittedAt: monday })).status).toBe('saved'); // tapped in time
   });
 
   it('keeps a retired choice the report already had, but offers it to no one else', async () => {
@@ -197,7 +206,114 @@ describe('editing a report', () => {
     await api.db.exec(`UPDATE form_options SET active = false WHERE id = ${slower}`);
     expect((await load(7)).options.map((o) => o.id)).toContain(slower);
     expect((await load(6)).options.map((o) => o.id)).not.toContain(slower);
-    expect((await save(7, { baseVersion: 1 })).status).toBe(200);
-    expect((await save(6)).status).toBe(422);
+    expect((await save(7, { baseVersion: 1 })).status).toBe('saved');
+    expect((await save(6)).status).toBe('refused');
+  });
+});
+
+describe('syncing', () => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const entry = async (number: number, changes: Partial<SaveReport> = {}) => ({
+    mutationId: crypto.randomUUID(),
+    kind: 'report',
+    report: await answers(number, changes),
+  });
+  const held = () =>
+    api.db.query<{ answers: { notes: string }; submitted_at: Date; tutor_id: string }>('SELECT * FROM held_reports').then((r) => r.rows);
+  const assign = (tutor: string) =>
+    api.db.exec(`UPDATE assignments SET tutor_id = '${tutor}' WHERE tutee_id = '${tutee}' AND subject = 'math' AND session_id = ${session[7]}`);
+
+  it('gives a retry the first answer and saves nothing twice', async () => {
+    const first = await entry(7);
+    expect(await outcomes(send([first]))).toEqual([{ status: 'saved', version: 1 }]);
+    await save(7, { baseVersion: 1, ready: 'no' });
+    expect(await outcomes(send([first]))).toEqual([{ status: 'saved', version: 1 }]);
+    expect((await load(7)).report).toMatchObject({ version: 2, ready: 'no' });
+    expect(await saved()).toBe(1);
+  });
+
+  it('saves once when two tries arrive together', async () => {
+    const same = await entry(7);
+    const both = await Promise.all([outcomes(send([same])), outcomes(send([same]))]);
+    expect(both.flat()).toEqual([{ status: 'saved', version: 1 }, { status: 'saved', version: 1 }]);
+    expect(await saved()).toBe(1);
+  });
+
+  it('marks a report from Saturday on time when it arrives on Tuesday', async () => {
+    await setDay(api.db, 'tuesday');
+    await save(7, { submittedAt: ago(72) });
+    expect((await load(7)).report?.status).toBe('on_time');
+  });
+
+  it("doesn't let a bad entry block the others", async () => {
+    const good = await entry(7);
+    const later = await entry(6);
+    const bad = [
+      { mutationId: crypto.randomUUID(), kind: 'report', report: { notes: 'half a report' } },
+      { mutationId: crypto.randomUUID(), kind: 'something_else' },
+      await entry(5, { optionIds: [999999] }),
+      { ...(await entry(5)), report: await answers(5, { id: good.report.id }) }, // the database itself refuses this one
+    ];
+    const results = await outcomes(send([good, ...bad, later]));
+    expect(results.map((r) => r.status)).toEqual(['saved', 'refused', 'refused', 'refused', 'failed', 'saved']);
+    expect(await saved()).toBe(2);
+  });
+
+  it('holds a report whose tutee was reassigned, and lets the new tutor send theirs', async () => {
+    await assign(TUTORS[80]!.id);
+    const late = await entry(7, { submittedAt: ago(1) });
+    expect(await outcomes(send([late]))).toEqual([{ status: 'held' }]);
+    expect(await outcomes(send([late]))).toEqual([{ status: 'held' }]);
+    expect((await save(7, { notes: 'Changed.' })).status).toBe('held');
+    const rows = await held();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ tutor_id: TUTOR.id, answers: { notes: 'Changed.', ready: 'yes' } });
+    expect(Object.keys(rows[0]!.answers)).not.toContain('tuteeId');
+    expect(rows[0]!.submitted_at.toISOString().slice(0, 16)).toBe(late.report.submittedAt.slice(0, 16));
+    expect(await saved()).toBe(0);
+
+    expect((await save(7, {}, await api.signInAs(TUTORS[80]!.email))).status).toBe('saved');
+    await api.db.exec('DELETE FROM reports');
+    await assign(TUTOR.id);
+  });
+
+  it("won't change a held report after ERDA decides, or hold one for a tutee outside the version", async () => {
+    await assign(TUTORS[80]!.id);
+    await save(7);
+    await api.db.exec(`UPDATE held_reports SET decided_at = now(), accepted = false, decided_by = '${STAFF[0]!.id}'`);
+    expect((await save(7, { notes: 'Changed.' })).status).toBe('refused');
+    expect((await save(7, { tuteeId: crypto.randomUUID() })).status).toBe('refused');
+    expect((await held()).map((r) => r.answers.notes)).toEqual(['  Sample note.  ']);
+    await assign(TUTOR.id);
+  });
+
+  it.each([
+    ['the version closed', `UPDATE versions SET status = 'closed', code_active = false, closed_at = now() - interval '1 hour'`, `UPDATE versions SET status = 'open', closed_at = NULL`, 'id'],
+    ['they were removed', `UPDATE version_members SET removed_at = now() - interval '1 hour'`, 'UPDATE version_members SET removed_at = NULL', 'version_id'],
+  ])('accepts work submitted before %s, but not after', async (_name, end, undo, column) => {
+    await api.db.exec(`${end} WHERE ${column} = ${version}`);
+    expect((await save(7)).status).toBe('refused');
+    expect((await save(7, { submittedAt: ago(2) })).status).toBe('saved');
+    await api.db.exec(`${undo} WHERE ${column} = ${version}`);
+  });
+
+  it('is only for people who have entered the version', async () => {
+    const entries = [await entry(7)];
+    expect((await send(entries, '')).status).toBe(401);
+    expect((await send(entries, await api.signInAs('sample.unlisted@student.ateneo.edu'))).status).toBe(404);
+    const closed = (await one<{ id: number }>(`SELECT id FROM versions WHERE status = 'closed'`)).id;
+    // They were in last term's version too, but this session wasn't.
+    expect((await outcomes(send(entries, cookie, { v: closed })))[0]!.status).toBe('refused');
+    expect((await send([])).status).toBe(400);
+    expect((await send(Array(11).fill(entries[0]))).status).toBe(400);
+    expect(await saved()).toBe(0);
+  });
+
+  it("doesn't show one person's result to another, or keep report text in it", async () => {
+    const mine = await entry(7);
+    await send([mine]);
+    expect((await outcomes(send([mine], await api.signInAs(TUTORS[80]!.email))))[0]!.status).toBe('failed');
+    const { rows } = await api.db.query('SELECT DISTINCT result FROM mutations ORDER BY 1');
+    expect(JSON.stringify(rows)).not.toContain('note');
   });
 });
