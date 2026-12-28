@@ -204,6 +204,7 @@ small { color: var(--black-3); font-size: 12px; font-weight: 300; }
 .callout fieldset { margin-top: 8px; }
 .callout .two { grid-template-columns: repeat(3, 1fr); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.two > *, .two input { min-width: 0; }
 .stack { display: grid; gap: 8px; }
 .chip { font-size: 13px; line-height: 1.25; text-align: left; }
 .chip.square { width: 100%; border-radius: 8px; }

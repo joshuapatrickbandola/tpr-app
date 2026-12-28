@@ -42,7 +42,9 @@ export async function findOrCreateUser(
   const [added] = await select<{ id: string; active: boolean }>(
     db,
     `INSERT INTO users (email, google_sub, full_name) VALUES ($1, $2, $3)
-     ON CONFLICT (email) DO UPDATE SET google_sub = excluded.google_sub
+     ON CONFLICT (email) DO UPDATE SET google_sub = excluded.google_sub,
+       -- Someone added by email only has the start of it as a name until now.
+       full_name = CASE WHEN users.full_name = split_part(users.email, '@', 1) THEN excluded.full_name ELSE users.full_name END
      WHERE users.google_sub IS NULL OR users.google_sub = excluded.google_sub
      RETURNING id, active`,
     [email, sub, name || email.split('@')[0]],

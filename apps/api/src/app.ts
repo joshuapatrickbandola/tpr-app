@@ -7,6 +7,7 @@ import {
   cleanPhoto,
   contactSchema,
   createSessionSchema,
+  createVersionSchema,
   decideHeldSchema,
   decideRequestSchema,
   fileKindSchema,
@@ -45,6 +46,7 @@ import { moveGroup } from './groups';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
+import { createVersion, previewCopy } from './copyVersion';
 import { addMember, decideRequest, getMember, listMembers, saveContact, setRole, type MemberProblem } from './members';
 import { addTutee, editPrivateDetails, editTutee, leaveVersion, setStartingTier, type TuteeProblem } from './manageTutees';
 import { listMyModules } from './modules';
@@ -183,6 +185,20 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   app.get('/versions', signedIn, async (c) => {
     const { db, user } = c.var;
     return c.json(await listVersionDates(db, await listVersions(db, user.id)));
+  });
+
+  app.post('/versions', signedIn, async (c) => {
+    const { db, user } = c.var;
+    const body = createVersionSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    const role = (await listVersions(db, user.id)).find((v) => v.id === body.data.copyFrom);
+    const actor = role && actorFor(role, false);
+    if (!actor || !can(actor, 'manageVersions')) return c.json(NOT_FOUND, 404);
+    const domain = c.env.ALLOWED_EMAIL_DOMAIN;
+    const wrong = Object.values(body.data.deputies).find((email) => email !== null && !isAllowedEmail(email, domain));
+    if (wrong) return c.json({ error: `Use an @${domain} email. Check: ${wrong}` }, 400);
+    const id = await createVersion(db, user.id, body.data);
+    return id === null ? c.json({ error: 'There is already a version with this name. Go back and choose another.' }, 409) : c.json({ id });
   });
 
   app.post('/join', signedIn, async (c) => {
@@ -380,6 +396,11 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     const { db, access } = c.var;
     if (!can(access.actor, 'seeVersionPage')) return c.json(NOT_FOUND, 404);
     return c.json(await getVersionPage(db, access.versionId, can(access.actor, 'approvePeople')));
+  });
+
+  version.get('/copy-preview', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'manageVersions') ? c.json(await previewCopy(db, access.versionId)) : c.json(NOT_FOUND, 404);
   });
 
   version.post('/code', async (c) => {

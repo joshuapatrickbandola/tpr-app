@@ -6,6 +6,7 @@ interface Row {
   id: number;
   name: string;
   status: VersionStatus;
+  created: boolean;
   listed: boolean;
   joined: boolean;
   division: Division | null;
@@ -16,7 +17,7 @@ interface Row {
 export async function listVersions(db: Database, userId: string): Promise<Me['versions']> {
   const rows = await select<Row>(
     db,
-    `SELECT v.id, v.name, v.status, m.user_id IS NOT NULL AS listed, m.joined_at IS NOT NULL AS joined,
+    `SELECT v.id, v.name, v.status, v.created_by = $1 AS created, m.user_id IS NOT NULL AS listed, m.joined_at IS NOT NULL AS joined,
             m.division, m.staff_kind
      FROM versions v
      LEFT JOIN version_members m ON m.version_id = v.id AND m.user_id = $1 AND m.removed_at IS NULL
@@ -29,7 +30,7 @@ export async function listVersions(db: Database, userId: string): Promise<Me['ve
   }));
   const currentErdaDeputy = versions.some(({ row, member }) => isOpenErdaDeputy(row.status, member));
   return versions.flatMap(({ row, member }) => {
-    const role = versionRole(row.status, member, currentErdaDeputy);
+    const role = versionRole(row.status, member, currentErdaDeputy, row.created);
     return role ? [{ id: row.id, name: row.name, status: row.status, ...role }] : [];
   });
 }

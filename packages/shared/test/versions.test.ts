@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOpenErdaDeputy, normalizeJoinCode, versionRole, type Membership } from '../src/index.ts';
+import { createVersionSchema, isOpenErdaDeputy, normalizeJoinCode, versionRole, type Membership } from '../src/index.ts';
 
 const person = (division: Membership['division'], staffKind: Membership['staffKind'], joined = true): Membership => ({
   division,
@@ -22,6 +22,14 @@ describe('versionRole', () => {
   it('lets only its ERDA into a draft', () => {
     expect(versionRole('draft', person('ERDA', 'deputy', false), false)).toMatchObject({ division: 'ERDA', readOnly: false });
     for (const member of [tutor, dee, null]) expect(versionRole('draft', member, false)).toBeNull();
+  });
+
+  it('also lets in the ERDA deputy who made the draft, but only while they are one', () => {
+    expect(versionRole('draft', null, true, true)).toEqual({ division: 'ERDA', staffKind: 'deputy', readOnly: false });
+    expect(versionRole('draft', tutor, true, true)).toMatchObject({ division: 'ERDA' });
+    expect(versionRole('draft', null, false, true)).toBeNull();
+    expect(versionRole('draft', null, true, false)).toBeNull();
+    expect(versionRole('open', null, true, true)).toBeNull(); // once it opens, only people on its list
   });
 
   it('makes a closed version read-only, and only for the ERDA deputy of an open version', () => {
@@ -47,5 +55,34 @@ describe('normalizeJoinCode', () => {
   });
   it.each(['', '7K4M-92Q', '7K4M-92QX2', '7K4M-92Q0', '7K4M-92QI', '7K4M_92QX'])('refuses "%s"', (typed) => {
     expect(normalizeJoinCode(typed)).toBeNull();
+  });
+});
+
+describe('createVersionSchema', () => {
+  const GOOD = {
+    copyFrom: 1, name: ' 2627 Second Term ', startsOn: '2027-02-06', endsOn: '2027-05-29',
+    deputies: { ERDA: ' Sample.One@student.ateneo.edu', DEE: '', DLR: null }, newSchoolYear: false, keepTiers: true,
+  };
+  const problem = (changes: object) => {
+    const { error } = createVersionSchema.safeParse({ ...GOOD, ...changes });
+    return error?.issues.map((i) => `${String(i.path[0])}: ${i.message}`);
+  };
+
+  it('tidies the name and emails', () => {
+    expect(createVersionSchema.parse(GOOD)).toMatchObject({
+      name: '2627 Second Term',
+      deputies: { ERDA: 'sample.one@student.ateneo.edu', DEE: null, DLR: null },
+    });
+  });
+
+  it('says what to fix, even while other answers are empty', () => {
+    expect(problem({ name: ' ' })).toEqual(['name: Give the version a name.']);
+    expect(problem({ startsOn: '' })).toEqual(['startsOn: Pick a start date.']);
+    expect(problem({ endsOn: '2027-02-06' })).toEqual(['endsOn: The end date must be after the start date.']);
+    expect(problem({ endsOn: '2027-02-06', keepTiers: null })).toContain('endsOn: The end date must be after the start date.');
+    expect(problem({ deputies: { ...GOOD.deputies, ERDA: '' } })?.[0]).toBe('deputies: Add the ERDA email, so someone can run this version.');
+    expect(problem({ deputies: { ...GOOD.deputies, DEE: 'someone' } })).toEqual(['deputies: Check this email: someone']);
+    expect(problem({ deputies: { ...GOOD.deputies, DEE: 'sample.one@student.ateneo.edu' } })).toEqual(['deputies: Each deputy needs a different email.']);
+    expect(problem({ newSchoolYear: null })).toEqual(['newSchoolYear: Choose whether this is a new school year.']);
   });
 });

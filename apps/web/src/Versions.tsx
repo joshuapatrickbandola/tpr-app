@@ -10,10 +10,15 @@ import { useLoad } from './useLoad';
 const STATUS = { draft: ['Draft', 'warn'], open: ['Open', 'ok'], closed: ['Closed', ''] } as const;
 
 /** S16 */
-export function Versions({ back }: { back: string }) {
+export function Versions({ back, canCreate }: { back: string; canCreate: boolean }) {
   const { data, error, retry } = useLoad('/versions', versionListSchema, false);
   return (
     <Screen title="Versions" sub="One for each term" back={back}>
+      {canCreate && (
+        <Link to="new" className="button">
+          Create a version
+        </Link>
+      )}
       {!data ? (
         <Loading error={error} onRetry={retry} />
       ) : (
@@ -61,7 +66,14 @@ export function VersionPage({ versionId, canManageCode }: { versionId: number; c
           </Link>
         </>
       )}
-      {status === 'draft' && <p>This version is a draft. Only its ERDA can enter.</p>}
+      {status === 'draft' && (
+        <>
+          <p>This version is a draft. Only its ERDA, and the ERDA deputy who made it, can enter.</p>
+          <Link to={`${base}/tutees`} className="button">
+            Set up people
+          </Link>
+        </>
+      )}
       {status === 'open' && canManageCode && <JoinCode code={data.code ?? null} path={`${base}/code`} onChange={() => setChanges((n) => n + 1)} />}
       {requests > 0 && status === 'open' && (
         <ul className="list">

@@ -1,0 +1,170 @@
+import { seed, STAFF, TUTEES, TUTORS } from '@tpr/db/testing';
+import { copyPreviewSchema, createdVersionSchema, meSchema, sessionListSchema, syllabusSchema, tuteeListSchema, versionPageSchema } from '@tpr/shared';
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { bucket, createTestApi, env } from './helpers';
+
+const NEXT = 'sample.next@student.ateneo.edu';
+let api: Awaited<ReturnType<typeof createTestApi>>;
+let open: number;
+let closed: number;
+let body: Record<string, unknown>;
+let number = 0;
+const who: Record<string, string> = {};
+
+const rows = async <Row>(sql: string) => (await api.db.query<Row>(sql)).rows;
+const one = async <Row>(sql: string) => (await rows<Row>(sql))[0]!;
+const count = async (from: string) => (await one<{ n: number }>(`SELECT count(*)::int AS n FROM ${from}`)).n;
+const send = (changes: object = {}, as = 'deputy') => api.post('/versions', { ...body, ...changes }, who[as]);
+const create = async (changes: object = {}) => createdVersionSchema.parse(await (await send(changes)).json()).id;
+const versionsOf = async (as: string) => meSchema.parse(await (await api.get('/me', who[as])).json()).versions;
+/** Everything in one version that a copy could touch, with the shared people and files. */
+const TABLES = ['modules', 'path_lessons', 'form_options', 'version_members', 'enrollments', 'placements', 'rounds'];
+const picture = async (v: number) =>
+  JSON.stringify([
+    await one(`SELECT * FROM versions WHERE id = ${v}`),
+    ...(await Promise.all(TABLES.map((t) => rows(`SELECT * FROM ${t} WHERE version_id = ${v} ORDER BY ${t}::text`)))),
+    await rows(`SELECT f.* FROM module_files f JOIN modules m ON m.id = f.module_id WHERE m.version_id = ${v} ORDER BY f.id`),
+  ]);
+
+beforeAll(async () => {
+  api = await createTestApi();
+  await seed(api.db);
+  open = (await one<{ id: number }>(`SELECT id FROM versions WHERE status = 'open'`)).id;
+  closed = (await one<{ id: number }>(`SELECT id FROM versions WHERE status = 'closed'`)).id;
+  for (const s of STAFF) who[s.division === 'ERDA' ? s.staff_kind : s.division] = await api.signInAs(s.email);
+  who.tutor = await api.signInAs(TUTORS[1]!.email);
+  who.next = await api.signInAs(NEXT);
+  const module = await one<{ id: number }>(`SELECT id FROM modules WHERE version_id = ${open} AND subject = 'math' AND number = 1`);
+  await api.db.exec(`INSERT INTO module_files (module_id, kind, file_key, version) VALUES
+    (${module.id}, 'tutor_copy', 'modules/old.pdf', 1), (${module.id}, 'tutor_copy', 'modules/new.pdf', 2), (${module.id}, 'student_copy', 'modules/student.pdf', 1)`);
+});
+beforeEach(() => {
+  body = {
+    copyFrom: open, name: `Sample Term ${number++}`, startsOn: '2027-02-06', endsOn: '2027-05-29',
+    deputies: { ERDA: NEXT, DEE: '', DLR: '' }, newSchoolYear: false, keepTiers: true,
+  };
+});
+afterAll(() => api.db.close());
+
+it('copies the setup into a draft and leaves the old version exactly as it was', async () => {
+  const before = await picture(open);
+  const id = await create();
+  expect(await picture(open)).toBe(before);
+  const page = versionPageSchema.parse(await (await api.get(`/v/${id}/version`, who.deputy)).json());
+  expect(page).toMatchObject({ status: 'draft', code: null, modules: 18, deputies: 1, people: TUTORS.length, tutees: TUTEES.length, needTiers: 0, needGroups: TUTEES.length });
+  expect(await one(`SELECT copied_from, code_active, join_code FROM versions WHERE id = ${id}`)).toEqual({ copied_from: open, code_active: false, join_code: null });
+
+  for (const table of ['path_lessons', 'form_options']) expect(await count(`${table} WHERE version_id = ${id}`)).toBe(await count(`${table} WHERE version_id = ${open}`));
+  // Lessons lead to the new version's own modules, with the same titles.
+  const lessons = (v: number) => rows(`SELECT l.subject, l.tier, l.grade, l.lesson, l.continued, m.title FROM path_lessons l
+    JOIN modules m ON m.id = l.module_id AND m.version_id = l.version_id WHERE l.version_id = ${v} ORDER BY 1, 2, 3, 4`);
+  expect(await lessons(id)).toEqual(await lessons(open));
+  expect(await count(`groups g JOIN rounds r ON r.id = g.round_id WHERE r.version_id = ${id}`)).toBe(24);
+  expect(await count(`placements WHERE version_id = ${id} AND lesson = 1 AND report_id IS NULL`)).toBe(TUTEES.length * 2);
+});
+
+it('never copies records or staff', async () => {
+  const id = await create();
+  expect(await count(`sessions s JOIN rounds r ON r.id = s.round_id WHERE r.version_id = ${id}`)).toBe(0);
+  for (const table of ['comments', 'assessments', 'held_reports', 'join_requests']) expect(await count(`${table} WHERE version_id = ${id}`)).toBe(0);
+  expect(await count(`module_feedback f JOIN rounds r ON r.id = f.round_id WHERE r.version_id = ${id}`)).toBe(0);
+  const staff = await rows(`SELECT u.email, m.division, m.staff_kind, m.joined_at FROM version_members m JOIN users u ON u.id = m.user_id
+    WHERE m.version_id = ${id} AND m.division IS NOT NULL`);
+  expect(staff).toEqual([{ email: NEXT, division: 'ERDA', staff_kind: 'deputy', joined_at: null }]);
+  expect(await count(`version_members WHERE version_id = ${id} AND joined_at IS NOT NULL`)).toBe(0); // everyone uses the new code
+});
+
+it('shares PDFs, and replacing one in the copy leaves the old version alone', async () => {
+  const id = await create();
+  const math1 = async (v: number) =>
+    syllabusSchema.parse(await (await api.get(`/v/${v}/modules`, who.deputy)).json()).modules.find((m) => m.subject === 'math' && m.number === 1)!;
+  const copy = await math1(id);
+  const keys = (module: number) => rows(`SELECT kind, file_key, version FROM module_files WHERE module_id = ${module} ORDER BY kind, version`);
+  expect(await keys(copy.id)).toEqual([
+    { kind: 'student_copy', file_key: 'modules/student.pdf', version: 1 },
+    { kind: 'tutor_copy', file_key: 'modules/new.pdf', version: 1 },
+  ]);
+  const old = await math1(open);
+  const before = await keys(old.id);
+  bucket.set('modules/new.pdf', new ArrayBuffer(1));
+  const headers = { cookie: who.deputy!, 'Content-Type': 'application/pdf', 'Content-Length': '8' };
+  const res = await api.app.request(`/api/v/${id}/modules/${copy.id}/files?kind=tutor_copy`, { method: 'POST', headers, body: '%PDF-1.7' }, env);
+  expect(res.status).toBe(204);
+  expect(await keys(old.id)).toEqual(before);
+  expect(bucket.has('modules/new.pdf')).toBe(true);
+  expect((await math1(open)).files).toEqual(old.files);
+  bucket.clear();
+});
+
+it('moves Grade 5 up and leaves Grade 6 out in a new school year, and can leave tiers for later', async () => {
+  const { grade5, grade6 } = copyPreviewSchema.parse(await (await api.get(`/v/${open}/copy-preview`, who.deputy)).json());
+  expect(grade5 + grade6).toBe(TUTEES.length);
+  const id = await create({ newSchoolYear: true, keepTiers: false });
+  const { tutees } = tuteeListSchema.parse(await (await api.get(`/v/${id}/tutees`, who.deputy)).json());
+  expect(tutees).toHaveLength(grade5);
+  expect(tutees.every((t) => t.grade === 6 && t.needsSetup)).toBe(true);
+  expect(await count(`placements WHERE version_id = ${id}`)).toBe(0);
+  // Then the draft can be finished with the usual screens.
+  const path = `/v/${id}/tutees/${tutees[0]!.id}`;
+  const put = (what: string, data: object) =>
+    api.app.request(`/api${path}/${what}`, { method: 'PUT', headers: { cookie: who.next!, 'Content-Type': 'application/json' }, body: JSON.stringify(data) }, env);
+  expect((await put('tier', { subject: 'math', tier: 'basic', lesson: 1 })).status).toBe(204);
+  expect((await put('groups', { subject: 'math', group: 1, was: null })).status).toBe(204);
+  expect(sessionListSchema.parse(await (await api.get(`/v/${id}/sessions`, who.next)).json())).toMatchObject({ sessions: [], notReady: grade5 });
+});
+
+it('leaves out people who were removed or left', async () => {
+  await api.db.exec(`UPDATE version_members SET removed_at = now() WHERE version_id = ${open} AND user_id = '${TUTORS[9]!.id}';
+    UPDATE enrollments SET left_at = now() WHERE version_id = ${open} AND tutee_id = '${TUTEES[0]!.id}'`);
+  const id = await create();
+  expect(await count(`version_members WHERE version_id = ${id} AND user_id = '${TUTORS[9]!.id}'`)).toBe(0);
+  expect(await count(`enrollments WHERE version_id = ${id} AND tutee_id = '${TUTEES[0]!.id}'`)).toBe(0);
+  expect(await count(`placements WHERE version_id = ${id} AND tutee_id = '${TUTEES[0]!.id}'`)).toBe(0);
+  await api.db.exec(`UPDATE version_members SET removed_at = NULL; UPDATE enrollments SET left_at = NULL`);
+});
+
+it('makes a tutor a deputy, adds someone new by email, and gives them their real name when they sign in', async () => {
+  const id = await create({ deputies: { ERDA: TUTORS[3]!.email.toUpperCase(), DEE: 'sample.brandnew@student.ateneo.edu', DLR: null } });
+  expect(await one(`SELECT division, staff_kind FROM version_members WHERE version_id = ${id} AND user_id = '${TUTORS[3]!.id}'`)).toEqual({ division: 'ERDA', staff_kind: 'deputy' });
+  const name = async (email: string) => (await one<{ full_name: string }>(`SELECT full_name FROM users WHERE email = '${email}'`)).full_name;
+  expect(await name('sample.brandnew@student.ateneo.edu')).toBe('sample.brandnew');
+  await api.signInAs('sample.brandnew@student.ateneo.edu');
+  expect(await name('sample.brandnew@student.ateneo.edu')).toBe('Sample New');
+  await api.signInAs(TUTORS[3]!.email);
+  expect(await name(TUTORS[3]!.email)).toBe(TUTORS[3]!.full_name);
+});
+
+it('lets in only its ERDA and the deputy who made it', async () => {
+  const id = await create({ deputies: { ERDA: NEXT, DEE: STAFF.find((s) => s.division === 'DEE')!.email, DLR: null } });
+  const has = async (as: string) => (await versionsOf(as)).some((v) => v.id === id);
+  expect(await has('deputy')).toBe(true);
+  expect(await has('next')).toBe(true);
+  for (const as of ['pool', 'DEE', 'DLR', 'tutor']) {
+    expect(await has(as)).toBe(false);
+    expect((await api.get(`/v/${id}/tutees`, who[as])).status).toBe(404);
+  }
+  expect((await versionsOf('deputy'))[0]!.id).toBe(open); // the open one still comes first
+});
+
+it('refuses a taken name and other emails, and saves nothing', async () => {
+  const id = await create();
+  const versions = await count('versions');
+  const users = await count('users');
+  const { name } = await one<{ name: string }>(`SELECT name FROM versions WHERE id = ${id}`);
+  expect((await send({ name, deputies: { ERDA: 'sample.unsaved@student.ateneo.edu', DEE: '', DLR: '' } })).status).toBe(409);
+  expect((await send({ deputies: { ERDA: 'sample.one@gmail.com', DEE: '', DLR: '' } })).status).toBe(400);
+  expect((await send({ endsOn: '2027-01-01' })).status).toBe(400);
+  expect(await count('versions')).toBe(versions);
+  expect(await count('users')).toBe(users);
+});
+
+it('is only for the ERDA deputy, from a version that is not closed', async () => {
+  const versions = await count('versions');
+  for (const as of ['pool', 'DEE', 'DLR', 'tutor', 'next']) {
+    if (as !== 'next') expect((await api.get(`/v/${open}/copy-preview`, who[as])).status).toBe(404);
+    expect((await send({}, as)).status).toBe(404);
+  }
+  expect((await send({ copyFrom: closed })).status).toBe(404);
+  expect((await send({ copyFrom: 99999 })).status).toBe(404);
+  expect(await count('versions')).toBe(versions);
+});
