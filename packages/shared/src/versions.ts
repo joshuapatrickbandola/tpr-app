@@ -42,3 +42,29 @@ export function versionRole(
   if (status === 'draft') return role?.division === 'ERDA' ? { ...role, readOnly: false } : null;
   return erdaDeputyOfAnOpenVersion ? { division: 'ERDA', staffKind: 'deputy', readOnly: true } : null;
 }
+
+export const versionListSchema = z.array(
+  z.object({ id: z.number(), name: z.string(), status: versionStatusSchema, startsOn: z.string(), endsOn: z.string() }),
+);
+export type VersionList = z.infer<typeof versionListSchema>;
+
+export const versionPageSchema = z.object({
+  name: z.string(),
+  status: versionStatusSchema,
+  startsOn: z.string(),
+  endsOn: z.string(),
+  /** Null when it is off. Only for people who manage it. */
+  code: z.string().nullable().optional(),
+  /** People waiting for approval. */
+  requests: z.number(),
+  modules: z.number(),
+  /** How many of the 3 divisions have a deputy. */
+  deputies: z.number(),
+  /** Tutors and pools */
+  people: z.number(),
+  tutees: z.number(),
+  /** Tutees without a tier in both subjects, and without a group in both. */
+  needTiers: z.number(),
+  needGroups: z.number(),
+});
+export type VersionPage = z.infer<typeof versionPageSchema>;

@@ -52,6 +52,7 @@ import { getOverview } from './overview';
 import { openPhoto, removePhoto, savePhoto } from './photos';
 import { getReportForm } from './reports';
 import { createSession, getSessionList } from './sessions';
+import { getVersionPage, listVersionDates, replaceCode, turnCodeOff } from './versions';
 import { getSyllabus } from './syllabus';
 import { sync } from './sync';
 import { getTutee, listTutees, openPrivateDetails, type Access } from './tutees';
@@ -76,6 +77,7 @@ const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 const NO_FILES = { error: 'File storage is not set up.' };
 const NOT_A_PHOTO = { error: "This photo couldn't be used. Choose a JPEG or PNG." };
 const TUTOR_ONLY = { error: 'Switch to your tutor view first.' };
+const NOT_OPEN = { error: 'Only an open version has a code.' };
 const NOT_VALID = { error: 'This request is not valid.' };
 const TRY_AGAIN = "Sign-in didn't work. Please try again.";
 const CODE_ERRORS = {
@@ -168,6 +170,20 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   });
 
   app.get('/me', signedIn, async (c) => c.json(await describeMe(c.var.db, c.var.user)));
+
+  // For a scanned link, before signing in. A code reveals only the version's name.
+  app.post('/join/invitation', async (c) => {
+    const body = joinSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Type the version code.' }, 400);
+    const check = await checkCode(c.var.db, null, c.req.header('CF-Connecting-IP') ?? null, body.data.code);
+    if (!check.ok) return c.json({ error: CODE_ERRORS[check.reason].error }, CODE_ERRORS[check.reason].status);
+    return c.json({ versionName: check.version.name });
+  });
+
+  app.get('/versions', signedIn, async (c) => {
+    const { db, user } = c.var;
+    return c.json(await listVersionDates(db, await listVersions(db, user.id)));
+  });
 
   app.post('/join', signedIn, async (c) => {
     const body = joinSchema.safeParse(await c.req.json().catch(() => null));
@@ -359,6 +375,24 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
 
   const answer = (c: Context<AppEnv>, problem: MemberProblem | null) =>
     problem ? c.json({ error: MEMBER_ERRORS[problem].error }, MEMBER_ERRORS[problem].status) : c.body(null, 204);
+
+  version.get('/version', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'seeVersionPage')) return c.json(NOT_FOUND, 404);
+    return c.json(await getVersionPage(db, access.versionId, can(access.actor, 'approvePeople')));
+  });
+
+  version.post('/code', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'approvePeople')) return c.json(NOT_FOUND, 404);
+    return (await replaceCode(db, access)) ? c.body(null, 204) : c.json(NOT_OPEN, 409);
+  });
+
+  version.delete('/code', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'approvePeople')) return c.json(NOT_FOUND, 404);
+    return (await turnCodeOff(db, access)) ? c.body(null, 204) : c.json(NOT_OPEN, 409);
+  });
 
   version.get('/members', async (c) => {
     const { db, access } = c.var;

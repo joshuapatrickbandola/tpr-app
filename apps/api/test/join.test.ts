@@ -80,6 +80,32 @@ describe('asking to join', () => {
   });
 });
 
+describe('a joining link', () => {
+  const open = (code: string, headers = {}) => api.post('/join/invitation', { code }, '', headers);
+
+  it("shows only the version's name before signing in", async () => {
+    const res = await open(CODE);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ versionName: OPEN_VERSION });
+    expect((await api.db.query('SELECT FROM join_tries')).rows).toEqual([]);
+  });
+
+  it('gives the same answer for every code that does not work', async () => {
+    const wrong = await open('AAAA-AAAA');
+    expect(wrong.status).toBe(404);
+    await api.db.exec(`UPDATE versions SET code_active = false`);
+    expect(await (await open(CODE)).json()).toEqual(await wrong.json());
+  });
+
+  it('counts wrong codes for the address', async () => {
+    const from = { 'CF-Connecting-IP': '192.0.2.9' };
+    await api.db.exec(`INSERT INTO join_tries (address) SELECT '192.0.2.9' FROM generate_series(1, 99)`);
+    expect((await open('AAAA-AAAA', from)).status).toBe(404);
+    expect((await open(CODE, from)).status).toBe(429);
+    expect((await open(CODE, { 'CF-Connecting-IP': '192.0.2.10' })).status).toBe(200);
+  });
+});
+
 describe('wrong codes', () => {
   it('gives the same answer for wrong, badly typed and switched-off codes', async () => {
     const cookie = await api.signInAs(ME);

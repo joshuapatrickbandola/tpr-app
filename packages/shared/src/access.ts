@@ -26,6 +26,7 @@ const RULES = {
   fileAsTutor: { who: ['tutor'] },
   takeAttendance: { who: ['DEE', 'ERDA'] },
   assignTutors: { who: ['DEE', 'ERDA'] },
+  seeVersionPage: { who: ['ERDA'], viewOnly: true },
   manageVersions: { who: ['ERDA'], deputyOnly: true },
   approvePeople: { who: ['ERDA'] },
   chooseErdaDeputy: { who: ['ERDA'], deputyOnly: true },

@@ -2,6 +2,7 @@ import { Link } from 'react-router';
 import { Screen } from './Screen';
 
 const ROWS = [
+  { to: 'versions', label: 'Versions', about: 'Terms, and the code for joining' },
   { to: 'sessions', label: 'Sessions', about: 'Create and review Saturdays' },
   { to: 'groups', label: 'Groups', about: 'Separate Math and English groups' },
   { to: 'modules', label: 'Modules', about: 'Syllabus, print counts and results' },

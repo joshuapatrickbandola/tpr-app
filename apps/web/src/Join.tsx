@@ -6,13 +6,16 @@ const ROLE_LABELS: Record<AskedRole, string> = { tutor: 'Tutor', pool: 'Pool', d
 
 interface Props {
   waiting: string[];
+  /** From a scanned link, with what it opens. */
+  linkCode?: string | undefined;
+  invitation?: { name?: string; error?: string } | undefined;
   /** Called when the person entered a version or sent a request. */
   onChange: () => void;
   onBack?: (() => void) | undefined;
 }
 
-export function Join({ waiting, onChange, onBack }: Props) {
-  const [code, setCode] = useState('');
+export function Join({ waiting, linkCode, invitation, onChange, onBack }: Props) {
+  const [code, setCode] = useState(linkCode ?? '');
   const [unlisted, setUnlisted] = useState(''); // the version they aren't on the list for
   const [role, setRole] = useState<AskedRole>('tutor');
   const [sent, setSent] = useState(false);
@@ -81,7 +84,7 @@ export function Join({ waiting, onChange, onBack }: Props) {
 
   return (
     <main>
-      <Title sub="Use the code from your ERDA">Join a version</Title>
+      <Title sub={invitation?.name ? 'Tap Continue to enter' : 'Use the code from your ERDA'}>{invitation?.name ? `Join ${invitation.name}` : 'Join a version'}</Title>
       {waiting.length > 0 && <p role="status">Waiting for ERDA to approve you for {waiting.join(', ')}.</p>}
       <form onSubmit={check}>
         <label>
@@ -97,7 +100,7 @@ export function Join({ waiting, onChange, onBack }: Props) {
             required
           />
         </label>
-        <Problem text={error} />
+        <Problem text={error || (invitation?.error ?? '')} />
         <button type="submit" disabled={busy}>
           Continue
         </button>

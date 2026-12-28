@@ -20,6 +20,7 @@ import { Tutees } from './Tutees';
 import { AddTutee, EditTutee } from './TuteeForms';
 import { TuteeReportScreen } from './TuteeReportScreen';
 import { TuteeScreen } from './TuteeScreen';
+import { VersionPage, Versions } from './Versions';
 import { AddVolunteer, Volunteer, Volunteers } from './Volunteers';
 
 const TUTEES = {
@@ -118,6 +119,8 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {isErda && <Route path="refreshers" element={<Refreshers account={account} versionId={version.id} />} />}
         {isErda && <Route path="follow-ups" element={<FollowUps account={account} versionId={version.id} />} />}
         {isErda && <Route path="more" element={<More versionId={version.id} />} />}
+        {actor && can(actor, 'seeVersionPage') && <Route path="versions" element={<Versions back={fromMore ?? '/account'} />} />}
+        {actor && can(actor, 'seeVersionPage') && <Route path="version" element={<VersionPage versionId={version.id} canManageCode={managesPeople} />} />}
         {isErda && <Route path="sessions" element={<Sessions versionId={version.id} />} />}
         {isErda && <Route path="assessments" element={<Assessments versionId={version.id} />} />}
         {isErda && <Route path="assessments/:placementId" element={<AssessmentScreen versionId={version.id} />} />}

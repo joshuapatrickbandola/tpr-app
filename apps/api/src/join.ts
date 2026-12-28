@@ -8,8 +8,8 @@ const TRIES_PER_ADDRESS = 100;
 
 export type CodeCheck = { ok: true; version: { id: number; name: string } } | { ok: false; reason: 'wrong' | 'too_many' };
 
-/** Finds the open version for a typed code. Wrong, old and switched-off codes all look the same. */
-export async function checkCode(db: Database, userId: string, address: string | null, typed: string): Promise<CodeCheck> {
+/** Finds the open version for a typed code. `userId` is null before someone signs in. Wrong, old and switched-off codes all look the same. */
+export async function checkCode(db: Database, userId: string | null, address: string | null, typed: string): Promise<CodeCheck> {
   const [tries] = await select<{ person: number; address: number }>(
     db,
     `SELECT count(*) FILTER (WHERE user_id = $1)::int AS person, count(*) FILTER (WHERE address = $2)::int AS address

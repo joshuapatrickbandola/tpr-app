@@ -1,8 +1,8 @@
-import { meSchema, type Me } from '@tpr/shared';
+import { invitationSchema, meSchema, type Me } from '@tpr/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { Navigate, Route, Routes, useNavigate } from 'react-router';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Account } from './Account';
-import { ApiError, connection, messageOf, send } from './api';
+import { ApiError, connection, messageOf, post, send } from './api';
 import { clearCopies, keepOnly, load as loadSaved, ME } from './cache';
 import { Join } from './Join';
 import { SignIn } from './SignIn';
@@ -10,8 +10,27 @@ import { SignOut } from './SignOut';
 import { sync } from './sync';
 import { VersionApp } from './VersionApp';
 
+/** What a joining link opens, for `/join/7K4M-92QX`. */
+function useInvitation() {
+  const linkCode = /^\/join\/([A-Za-z0-9-]{1,40})$/.exec(useLocation().pathname)?.[1];
+  const [answer, setAnswer] = useState<{ linkCode: string; name?: string; error?: string }>();
+  useEffect(() => {
+    if (!linkCode) return undefined;
+    let current = true;
+    post('/join/invitation', { code: linkCode }, invitationSchema).then(
+      ({ versionName }) => current && setAnswer({ linkCode, name: versionName }),
+      (problem) => current && setAnswer({ linkCode, error: messageOf(problem) }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [linkCode]);
+  return { linkCode, invitation: linkCode && answer?.linkCode === linkCode ? answer : undefined };
+}
+
 export function App() {
   const navigate = useNavigate();
+  const { linkCode, invitation } = useInvitation();
   const [me, setMe] = useState<Me | null>(); // undefined while loading, null when signed out
   const [error, setError] = useState('');
 
@@ -60,7 +79,7 @@ export function App() {
     }
   }
 
-  if (me === null) return <SignIn onSignedIn={reload} />;
+  if (me === null) return <SignIn invitation={invitation} onSignedIn={reload} />;
   if (!me) {
     return (
       <main>
@@ -84,7 +103,13 @@ export function App() {
   if (me.versions.length === 0) {
     return (
       <>
-        <Join key={me.waiting.join()} waiting={me.waiting} onChange={reload} />
+        <Join
+          key={me.waiting.join()}
+          waiting={me.waiting}
+          linkCode={linkCode}
+          invitation={invitation}
+          onChange={() => void load().then(() => navigate('/', { replace: true }))}
+        />
         <footer>
           <p role="alert" className="error">
             {error}
@@ -102,10 +127,12 @@ export function App() {
       <Route path="/v/:versionId/*" element={<VersionApp me={me} />} />
       <Route path="/account" element={<Account me={me} error={error} onSignOut={() => void signOut()} />} />
       <Route
-        path="/join"
+        path="/join/:code?"
         element={
           <Join
             waiting={me.waiting}
+            linkCode={linkCode}
+            invitation={invitation}
             onChange={() => void load().then(() => navigate('/account'))}
             onBack={() => void navigate('/account')}
           />

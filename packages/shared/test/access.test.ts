@@ -19,6 +19,7 @@ const TABLE: Record<Permission, string[]> = {
   fileAsTutor: ['tutor'],
   takeAttendance: [...DEE, ...ERDA],
   assignTutors: [...DEE, ...ERDA],
+  seeVersionPage: ERDA,
   manageVersions: ['ERDA deputy'],
   approvePeople: ERDA,
   chooseErdaDeputy: ['ERDA deputy'],
@@ -47,6 +48,7 @@ describe('access table', () => {
   it('allows only looking in a closed version', () => {
     const reader: Actor = { as: 'ERDA', staffKind: 'deputy', readOnly: true };
     expect(PERMISSIONS.filter((permission) => can(reader, permission))).toEqual([
+      'seeVersionPage',
       'seeAllReports',
       'seeModuleResults',
       'seeModuleFeedback',

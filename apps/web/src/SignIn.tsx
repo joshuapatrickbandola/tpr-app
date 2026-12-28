@@ -3,7 +3,13 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, get, messageOf, send } from './api';
 import { loadGoogle } from './google';
 
-export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+interface Props {
+  /** For someone who opened a joining link: the version's name, or why the link doesn't work. */
+  invitation?: { name?: string; error?: string } | undefined;
+  onSignedIn: () => void;
+}
+
+export function SignIn({ invitation, onSignedIn }: Props) {
   const button = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [domain, setDomain] = useState('');
@@ -61,8 +67,13 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
 
   return (
     <main>
-      <h1>Sign in</h1>
-      <p>{domain ? `Use your @${domain} account.` : failed ? '' : 'Loading Google sign-in.'}</p>
+      <h1>{invitation?.name ? `Join ${invitation.name}` : 'Sign in'}</h1>
+      {invitation?.error && (
+        <p role="alert" className="error">
+          {invitation.error}
+        </p>
+      )}
+      <p>{domain ? `${invitation?.name ? 'Sign in first. ' : ''}Use your @${domain} account.` : failed ? '' : 'Loading Google sign-in.'}</p>
       <div ref={button} className="google" hidden={failed} />
       <p role="alert" className="error">
         {error}
