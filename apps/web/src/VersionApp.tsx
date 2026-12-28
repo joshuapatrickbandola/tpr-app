@@ -12,6 +12,7 @@ import { WaitingBar } from './Outbox';
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
 import { Sessions } from './Sessions';
+import { FeedbackScreen, SyllabusModuleScreen, SyllabusScreen } from './Syllabus';
 import { FollowUps, Refreshers, Today } from './Today';
 import { Tutees } from './Tutees';
 import { TuteeReportScreen } from './TuteeReportScreen';
@@ -22,6 +23,7 @@ const TUTEES = {
   label: 'Tutees',
   icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 0 1 0 7M19 15c2 1 3 3 3 6',
 };
+const MODULES = { to: 'modules', label: 'Modules', icon: 'M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3zM12 7v13' };
 const STAFF_TABS = [
   { to: 'attendance', label: 'Attendance', icon: 'M4 12l5 6L20 5' },
   { to: 'assignments', label: 'Assignments', icon: 'M4 7h13l-4-4M20 17H7l4 4' },
@@ -37,8 +39,10 @@ const ERDA_TABS = [
 const TUTOR_TABS = [
   { to: 'reports', label: 'Reports', icon: 'M5 3h12v18H5zM8 8h6M8 12h6M8 16h3' },
   TUTEES,
-  { to: 'modules', label: 'Modules', icon: 'M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3zM12 7v13' },
+  MODULES,
 ];
+
+const DLR_TABS = [MODULES, { to: 'feedback', label: 'Feedback', icon: 'M3 4h18v13H10l-5 4v-4H3z' }];
 
 /** The app inside one version. Staff can switch between their division and their own tutoring. */
 export function VersionApp({ me }: { me: Me }) {
@@ -57,7 +61,9 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
   const actor = actorFor(version, tutorView);
   const runsSession = actor !== null && can(actor, 'takeAttendance');
   const isErda = actor !== null && can(actor, 'createSessions');
-  const tabs = asTutor ? TUTOR_TABS : isErda ? ERDA_TABS : runsSession ? STAFF_TABS : [];
+  const seesModules = !asTutor && actor !== null && can(actor, 'seeModuleResults');
+  const tabs = asTutor ? TUTOR_TABS : isErda ? ERDA_TABS : runsSession ? STAFF_TABS : version.division === 'DLR' ? DLR_TABS : [];
+  const fromMore = isErda ? `/v/${version.id}/more` : undefined;
 
   function switchTo(tutor: boolean) {
     localStorage.setItem(storageKey, tutor ? 'yes' : 'no');
@@ -88,6 +94,9 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         )}
         {asTutor && <Route path="modules" element={<Modules account={account} versionId={version.id} tutorView={tutorView} />} />}
         {asTutor && <Route path="modules/:moduleId" element={<ModuleScreen account={account} versionId={version.id} tutorView={tutorView} />} />}
+        {seesModules && <Route path="modules" element={<SyllabusScreen versionId={version.id} back={fromMore} />} />}
+        {seesModules && <Route path="modules/:moduleId" element={<SyllabusModuleScreen versionId={version.id} />} />}
+        {seesModules && <Route path="feedback" element={<FeedbackScreen versionId={version.id} back={fromMore} />} />}
         {runsSession && <Route path="attendance" element={<Attendance account={account} versionId={version.id} />} />}
         {runsSession && <Route path="assignments" element={<Assignments account={account} versionId={version.id} />} />}
         {isErda && <Route path="today" element={<Today account={account} versionId={version.id} />} />}

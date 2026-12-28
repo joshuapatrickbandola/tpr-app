@@ -304,3 +304,5 @@ section ol { margin-bottom: 8px; }
 /* Modules */
 .goals { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
 .answers { display: grid; gap: 16px; }
+.dots { display: flex; flex: none; flex-wrap: wrap; gap: 8px; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

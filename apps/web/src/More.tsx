@@ -4,6 +4,8 @@ import { Screen } from './Screen';
 const ROWS = [
   { to: 'sessions', label: 'Sessions', about: 'Create and review Saturdays' },
   { to: 'groups', label: 'Groups', about: 'Separate Math and English groups' },
+  { to: 'modules', label: 'Modules', about: 'Syllabus, print counts and results' },
+  { to: 'feedback', label: 'Module feedback', about: 'What tutors said' },
 ];
 
 /** S5. The other rows come with their screens in later phases. */

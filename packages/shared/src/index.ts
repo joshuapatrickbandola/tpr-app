@@ -14,6 +14,7 @@ export * from './reportForm.ts';
 export * from './reports.ts';
 export * from './schedule.ts';
 export * from './sessions.ts';
+export * from './syllabus.ts';
 export * from './sync.ts';
 export * from './tutees.ts';
 export * from './versions.ts';

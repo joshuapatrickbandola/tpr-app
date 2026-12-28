@@ -32,6 +32,7 @@ import { listMyModules } from './modules';
 import { getOverview } from './overview';
 import { getReportForm } from './reports';
 import { createSession, getSessionList } from './sessions';
+import { getSyllabus } from './syllabus';
 import { sync } from './sync';
 import { getTutee, listTutees, openPrivateDetails, type Access } from './tutees';
 
@@ -187,6 +188,12 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   version.get('/my-modules', async (c) => {
     const { db, access } = c.var;
     return can(access.actor, 'fileAsTutor') ? c.json(await listMyModules(db, access)) : c.json(TUTOR_ONLY, 403);
+  });
+
+  version.get('/modules', async (c) => {
+    const { db, access } = c.var;
+    const allowed = can(access.actor, 'seeModuleResults') && can(access.actor, 'seeModuleFeedback');
+    return allowed ? c.json(await getSyllabus(db, access.versionId)) : c.json(NOT_FOUND, 404);
   });
 
   version.get('/board', async (c) => {
