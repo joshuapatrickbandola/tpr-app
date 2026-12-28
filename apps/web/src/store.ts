@@ -1,4 +1,4 @@
-import { emptyDraft, type FeedbackAnswers, type MarkTutee, type MarkTutor, type ReportDraft, type SaveFeedback, type SaveReport, type Subject } from '@tpr/shared';
+import { emptyDraft, type CommentAbout, type FeedbackAnswers, type MarkTutee, type MarkTutor, type ReportDraft, type SaveFeedback, type SaveReport, type SendComment, type Subject } from '@tpr/shared';
 import { Dexie, type Table } from 'dexie';
 
 /** One report on this device. The account and version keep people and terms apart. */
@@ -23,7 +23,7 @@ export interface StoredDraft {
 interface Unsent {
   seq: number;
   mutationId: string;
-  /** Who the work is about. For tutor attendance, the tutor. For feedback, the module. */
+  /** Who the work is about. For tutor attendance, the tutor. For feedback, the module. For comments, what it is about. */
   tuteeName: string;
   /** Only "waiting" entries get sent. The others need the person to look at them. */
   status: 'waiting' | 'held' | 'conflict' | 'refused';
@@ -36,11 +36,13 @@ export type ReportEntry = Unsent & Place & { kind?: 'report'; report: SaveReport
 type Marked = { kind: 'attendance'; mark: MarkTutee } | { kind: 'tutorAttendance'; mark: MarkTutor };
 export type MarkEntry = Unsent & Pick<Place, 'account' | 'versionId'> & Marked;
 export type FeedbackEntry = Unsent & Pick<Place, 'account' | 'versionId'> & { kind: 'moduleFeedback'; feedback: SaveFeedback };
-export type OutboxEntry = ReportEntry | MarkEntry | FeedbackEntry;
+export type CommentEntry = Unsent & Pick<Place, 'account' | 'versionId'> & { kind: 'comment'; comment: SendComment };
+export type OutboxEntry = ReportEntry | MarkEntry | FeedbackEntry | CommentEntry;
 
 export const isMark = (entry: OutboxEntry): entry is MarkEntry => 'mark' in entry;
 export const isReport = (entry: OutboxEntry): entry is ReportEntry => 'report' in entry;
 export const isFeedback = (entry: OutboxEntry): entry is FeedbackEntry => 'feedback' in entry;
+export const isComment = (entry: OutboxEntry): entry is CommentEntry => 'comment' in entry;
 
 /** One tutor's feedback on one module. */
 export interface FeedbackPlace {
@@ -50,6 +52,13 @@ export interface FeedbackPlace {
   moduleId: number;
 }
 type FeedbackDraft = FeedbackAnswers & { baseVersion: number };
+
+/** The comment being written. One per account and version. */
+export interface CommentDraft {
+  about: CommentAbout;
+  targetId: string;
+  body: string;
+}
 
 /** What the server last answered, for opening the app with no internet. */
 export interface CachedAnswer {
@@ -64,8 +73,9 @@ const PLACE = '[account+versionId+sessionId+tuteeId+subject]';
 
 export class Store extends Dexie {
   declare drafts: Table<Place & StoredDraft>;
-  declare outbox: Table<OutboxEntry, number, Omit<ReportEntry, 'seq'> | Omit<MarkEntry, 'seq'> | Omit<FeedbackEntry, 'seq'>>;
+  declare outbox: Table<OutboxEntry, number, Omit<ReportEntry, 'seq'> | Omit<MarkEntry, 'seq'> | Omit<FeedbackEntry, 'seq'> | Omit<CommentEntry, 'seq'>>;
   declare feedbackDrafts: Table<FeedbackPlace & FeedbackDraft>;
+  declare commentDrafts: Table<Pick<Place, 'account' | 'versionId'> & CommentDraft>;
   declare cache: Table<CachedAnswer>;
 
   constructor(name = 'tpr') {
@@ -73,6 +83,7 @@ export class Store extends Dexie {
     this.version(1).stores({ drafts: PLACE, outbox: `++seq, account, ${PLACE}` });
     this.version(2).stores({ cache: '[account+versionId+path]' });
     this.version(3).stores({ feedbackDrafts: '[account+versionId+roundId+moduleId]' });
+    this.version(4).stores({ commentDrafts: '[account+versionId]' });
   }
 }
 export const store = new Store();
@@ -95,11 +106,13 @@ export const feedbackKey = (p: Pick<FeedbackPlace, 'roundId' | 'moduleId'>) => `
 
 /** Names what an entry changes. Two entries with the same key change the same thing. */
 export function entryKey(entry: OutboxEntry): string {
+  if (isComment(entry)) return entry.mutationId; // each one is new
   if (isFeedback(entry)) return feedbackKey(entry.feedback);
   return isMark(entry) ? keyOfMark(entry) : placeKey(entry);
 }
 
 export function baseOf(entry: OutboxEntry): number {
+  if (isComment(entry)) return 0;
   return isMark(entry) ? entry.mark.baseVersion : isFeedback(entry) ? entry.feedback.baseVersion : entry.report.baseVersion;
 }
 
@@ -208,6 +221,34 @@ export async function submitFeedback(place: FeedbackPlace, moduleTitle: string, 
       sent: false,
     });
     await db.feedbackDrafts.delete(keyOfFeedback(place));
+  });
+}
+
+type InVersion = Pick<Place, 'account' | 'versionId'>;
+
+export function readCommentDraft({ account, versionId }: InVersion, db = store): Promise<CommentDraft | undefined> {
+  return db.commentDrafts.get([account, versionId]);
+}
+
+export async function writeCommentDraft(place: InVersion, draft: CommentDraft, db = store): Promise<void> {
+  await db.commentDrafts.put({ ...place, ...draft });
+}
+
+/** Puts a comment in the outbox and removes its draft. */
+export async function submitComment({ account, versionId }: InVersion, target: string, comment: SendComment, db = store): Promise<void> {
+  await db.transaction('rw', db.commentDrafts, db.outbox, async () => {
+    await db.outbox.add({
+      account,
+      versionId,
+      kind: 'comment',
+      mutationId: crypto.randomUUID(),
+      tuteeName: target,
+      comment,
+      status: 'waiting',
+      error: '',
+      sent: false,
+    });
+    await db.commentDrafts.delete([account, versionId]);
   });
 }
 

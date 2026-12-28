@@ -4,6 +4,7 @@ import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-
 import { Assessments, AssessmentScreen } from './Assessments';
 import { Assignments } from './Assignments';
 import { Attendance } from './Attendance';
+import { Comments, MyComments, NewComment } from './Comments';
 import { Groups } from './Groups';
 import { Modules, ModuleScreen } from './Modules';
 import { More } from './More';
@@ -23,6 +24,7 @@ const TUTEES = {
   label: 'Tutees',
   icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 0 1 0 7M19 15c2 1 3 3 3 6',
 };
+const SPEECH = 'M3 4h18v13H10l-5 4v-4H3z';
 const MODULES = { to: 'modules', label: 'Modules', icon: 'M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3zM12 7v13' };
 const STAFF_TABS = [
   { to: 'attendance', label: 'Attendance', icon: 'M4 12l5 6L20 5' },
@@ -40,9 +42,10 @@ const TUTOR_TABS = [
   { to: 'reports', label: 'Reports', icon: 'M5 3h12v18H5zM8 8h6M8 12h6M8 16h3' },
   TUTEES,
   MODULES,
+  { to: 'comments', label: 'Comments', icon: SPEECH },
 ];
 
-const DLR_TABS = [MODULES, { to: 'feedback', label: 'Feedback', icon: 'M3 4h18v13H10l-5 4v-4H3z' }];
+const DLR_TABS = [MODULES, { to: 'feedback', label: 'Feedback', icon: SPEECH }];
 
 /** The app inside one version. Staff can switch between their division and their own tutoring. */
 export function VersionApp({ me }: { me: Me }) {
@@ -94,6 +97,11 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         )}
         {asTutor && <Route path="modules" element={<Modules account={account} versionId={version.id} tutorView={tutorView} />} />}
         {asTutor && <Route path="modules/:moduleId" element={<ModuleScreen account={account} versionId={version.id} tutorView={tutorView} />} />}
+        {asTutor && <Route path="comments" element={<MyComments account={account} versionId={version.id} tutorView={tutorView} />} />}
+        {asTutor && <Route path="comments/new" element={<NewComment account={account} versionId={version.id} tutorView={tutorView} />} />}
+        {!asTutor && actor && can(actor, 'readComments') && (
+          <Route path="comments" element={<Comments versionId={version.id} canResolve={can(actor, 'resolveComments')} />} />
+        )}
         {seesModules && <Route path="modules" element={<SyllabusScreen versionId={version.id} back={fromMore} />} />}
         {seesModules && <Route path="modules/:moduleId" element={<SyllabusModuleScreen versionId={version.id} />} />}
         {seesModules && <Route path="feedback" element={<FeedbackScreen versionId={version.id} back={fromMore} />} />}

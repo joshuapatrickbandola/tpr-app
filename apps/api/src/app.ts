@@ -9,6 +9,7 @@ import {
   joinSchema,
   moveGroupSchema,
   recordAssessmentSchema,
+  resolveCommentSchema,
   syncRequestSchema,
   type SignInStart,
 } from '@tpr/shared';
@@ -21,6 +22,7 @@ import { assign } from './assignments';
 import { getBoard } from './attendance';
 import { verifyGoogleSignIn } from './auth';
 import { bootstrap } from './bootstrap';
+import { listComments, listMyComments, resolveComment } from './comments';
 import type { Database } from './database';
 import { decideHeldReport, listHeldReports } from './heldReports';
 import { getTuteeReport } from './history';
@@ -188,6 +190,25 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   version.get('/my-modules', async (c) => {
     const { db, access } = c.var;
     return can(access.actor, 'fileAsTutor') ? c.json(await listMyModules(db, access)) : c.json(TUTOR_ONLY, 403);
+  });
+
+  version.get('/my-comments', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'fileAsTutor') ? c.json(await listMyComments(db, access)) : c.json(TUTOR_ONLY, 403);
+  });
+
+  version.get('/comments', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'readComments') ? c.json(await listComments(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.patch(`/comments/:id{${UUID}}`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'resolveComments')) return c.json(NOT_FOUND, 404);
+    const body = resolveCommentSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    const found = await resolveComment(db, access, c.req.param('id').toLowerCase(), body.data.resolved);
+    return found ? c.body(null, 204) : c.json(NOT_FOUND, 404);
   });
 
   version.get('/modules', async (c) => {

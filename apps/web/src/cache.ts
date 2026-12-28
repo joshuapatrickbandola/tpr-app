@@ -160,6 +160,10 @@ export function modulesPath(versionId: number): string {
   return `/v/${versionId}/my-modules`;
 }
 
+export function commentsPath(versionId: number): string {
+  return `/v/${versionId}/my-comments`;
+}
+
 /** Puts feedback that was just saved into the saved module list. */
 export async function updateSavedModules({ account, versionId, feedback }: FeedbackEntry, version: number, db: Store): Promise<void> {
   const row = await db.cache.get(keyOf({ account, versionId, path: modulesPath(versionId) }));

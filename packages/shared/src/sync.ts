@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { MarkTutee, MarkTutor } from './attendance.ts';
+import type { SendComment } from './comments.ts';
 import type { SaveFeedback } from './modules.ts';
 import type { SaveReport } from './reportForm.ts';
 
@@ -12,6 +13,7 @@ export type SyncEntry = { mutationId: string } & (
   | { kind: 'attendance'; mark: MarkTutee }
   | { kind: 'tutorAttendance'; mark: MarkTutor }
   | { kind: 'moduleFeedback'; feedback: SaveFeedback }
+  | { kind: 'comment'; comment: SendComment }
 );
 
 /** Entries are checked one by one, so a bad one can't block the rest. */

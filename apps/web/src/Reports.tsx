@@ -1,9 +1,9 @@
-import { bootstrapSchema, hasStarted, myModulesSchema, reportFormSchema, reportStatus, type Bootstrap } from '@tpr/shared';
+import { bootstrapSchema, hasStarted, myCommentsSchema, myModulesSchema, reportFormSchema, reportStatus, type Bootstrap } from '@tpr/shared';
 import { useEffect } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { get } from './api';
 import arrow from './assets/dropdown-arrow.svg';
-import { modulesPath, prepareSession, remember, sessionPath, timesOf } from './cache';
+import { commentsPath, modulesPath, prepareSession, remember, sessionPath, timesOf } from './cache';
 import { groupCode, longDate, SENT, SUBJECTS, TIERS } from './labels';
 import { InstallHint } from './install';
 import { Problems, useOutbox } from './Outbox';
@@ -42,8 +42,10 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
   useEffect(() => {
     if (data && !isCopy) {
       void prepareSession({ account, versionId }, data, (path) => get(path, reportFormSchema, tutorView));
-      const path = modulesPath(versionId);
-      get(path, myModulesSchema, tutorView).then((list) => remember({ account, versionId, path }, list), () => undefined);
+      // So the other tabs open with no internet too.
+      for (const [path, schema] of [[modulesPath(versionId), myModulesSchema], [commentsPath(versionId), myCommentsSchema]] as const) {
+        get<unknown>(path, schema, tutorView).then((list) => remember({ account, versionId, path }, list), () => undefined);
+      }
     }
   }, [data, isCopy, account, versionId, tutorView]);
 

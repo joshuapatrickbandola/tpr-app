@@ -55,12 +55,12 @@ export function Today(props: Props) {
     );
   }
 
-  const { reports, isOver, needTutor, conflicts, assessments, held } = data;
+  const { reports, isOver, needTutor, conflicts, assessments, held, comments } = data;
   const isIn = reports.filter((r) => r.isIn).length;
   const left = reports.length - isIn;
   const followUps = reports.filter((r) => r.followUps.length > 0).length;
   const refreshers = reports.filter((r) => r.review).length;
-  const needsYou = needTutor + conflicts.length + assessments + held + followUps;
+  const needsYou = needTutor + conflicts.length + assessments + held + followUps + comments;
   const tutors = stillToCome(reports);
   const label = (s: typeof session) => `Session ${s.number} - ${longDate(s.heldOn)}`;
   return (
@@ -124,6 +124,7 @@ export function Today(props: Props) {
             />
           )}
           {followUps > 0 && <Row to={`${base}/follow-ups${query}`} title={`${followUps} to follow up`} about="Flagged by tutors in their reports" />}
+          {comments > 0 && <Row to={`${base}/comments`} title={`${comments} open ${comments === 1 ? 'comment' : 'comments'}`} about="From tutors" />}
         </ul>
       </section>
       {refreshers > 0 && (

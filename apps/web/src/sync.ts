@@ -2,7 +2,7 @@ import { SYNC_BATCH, syncResponseSchema, type Presence, type SyncOutcome, type S
 import { useSyncExternalStore } from 'react';
 import { ApiError, post } from './api';
 import { updateSavedBoard, updateSavedForm, updateSavedModules } from './cache';
-import { baseOf, entryKey, isFeedback, isMark, isReport, moveDraft, moveFeedbackDraft, store, type MarkEntry, type OutboxEntry, type Store } from './store';
+import { baseOf, entryKey, isComment, isFeedback, isMark, isReport, moveDraft, moveFeedbackDraft, store, type MarkEntry, type OutboxEntry, type Store } from './store';
 
 const WAITS = [5, 15, 60, 300]; // seconds before trying again
 
@@ -35,7 +35,9 @@ const sendToServer: Send = (versionId, entries) => {
     account: entries[0]!.account,
     sentAt: new Date().toISOString(),
     entries: entries.map((e) =>
-      isFeedback(e)
+      isComment(e)
+        ? { mutationId: e.mutationId, kind: e.kind, comment: e.comment }
+        : isFeedback(e)
         ? { mutationId: e.mutationId, kind: e.kind, feedback: e.feedback }
         : isMark(e)
         ? e.kind === 'attendance'
@@ -95,7 +97,7 @@ export function createSync(db: Store, send: Send) {
           await updateSavedModules(entry, outcome.version, db);
           await moveFeedbackDraft(entry, outcome.version, db);
         }
-        else {
+        else if (isReport(entry)) {
           await updateSavedForm(entry, outcome.version, db);
           await moveDraft(entry, outcome.version, db);
         }

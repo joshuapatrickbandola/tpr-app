@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import type { SaveReport, SyncOutcome, SyncResponse } from '@tpr/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api';
-import { entryKey, isFeedback, isMark, newDraft, readFeedback, readLocal, Store, submitFeedback, submitMarks, writeFeedbackDraft, submitReport, writeDraft, type OutboxEntry, type Place, type ReportEntry } from '../src/store';
+import { entryKey, isComment, isFeedback, isMark, newDraft, readFeedback, readLocal, Store, submitComment, submitFeedback, submitMarks, readCommentDraft, writeCommentDraft, writeFeedbackDraft, submitReport, writeDraft, type OutboxEntry, type Place, type ReportEntry } from '../src/store';
 import { createSync, newestOwn } from '../src/sync';
 
 const ME = 'sample.tutor@student.ateneo.edu';
@@ -28,7 +28,7 @@ class Server {
     if (!this.online) throw new ApiError('offline');
     this.batches.push(entries);
     const results = entries.map((entry) => {
-      const outcome = (isMark(entry) || isFeedback(entry) ? undefined : this.answer(entry)) ?? this.done.get(entry.mutationId) ?? this.save(entry);
+      const outcome = (isMark(entry) || isFeedback(entry) || isComment(entry) ? undefined : this.answer(entry)) ?? this.done.get(entry.mutationId) ?? this.save(entry);
       if (outcome.status === 'saved') this.done.set(entry.mutationId, outcome);
       return { mutationId: entry.mutationId, outcome };
     });
@@ -37,6 +37,7 @@ class Server {
   };
   private save(entry: OutboxEntry): SyncOutcome {
     if (isMark(entry)) return { status: 'saved', version: entry.mark.baseVersion + 1 };
+    if (isComment(entry)) return { status: 'saved', version: 1 };
     if (isFeedback(entry)) {
       const saved = this.versions.get('feedback') ?? 0;
       if (saved !== entry.feedback.baseVersion) return { status: 'conflict', error: 'changed' };
@@ -263,4 +264,20 @@ it('sends module feedback, and an edit made while offline builds on the saved on
   await give('Old', 1);
   await sync.syncNow(ME);
   expect((await readFeedback(at, db)).entry).toMatchObject({ status: 'conflict', feedback: { worked: 'Old' } });
+});
+
+it('sends each comment once, even when the reply is lost', async () => {
+  const at = { account: ME, versionId: 1 };
+  const write = (body: string) => submitComment(at, 'This app', { about: 'app', targetId: null, body, submittedAt: '2027-01-16T10:00:00.000Z' }, db);
+  await writeCommentDraft(at, { about: 'app', targetId: '', body: 'One' }, db);
+  await write('One');
+  await write('Two');
+  expect(await readCommentDraft(at, db)).toBeUndefined();
+  server.loseReply = true;
+  await sync.syncNow(ME);
+  expect(await db.outbox.count()).toBe(2);
+  server.loseReply = false;
+  await sync.syncNow(ME);
+  expect(await db.outbox.count()).toBe(0);
+  expect(server.done.size).toBe(2);
 });

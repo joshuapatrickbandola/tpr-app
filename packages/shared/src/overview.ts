@@ -32,6 +32,8 @@ export const overviewSchema = z.object({
   assessments: z.number(),
   /** Reports for reassigned tutees that ERDA hasn't decided on, from any session. */
   held: z.number(),
+  /** Comments from tutors that aren't resolved. */
+  comments: z.number(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
 export type OverviewReport = Overview['reports'][number];

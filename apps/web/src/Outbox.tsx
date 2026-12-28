@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import { connection } from './api';
 import { SUBJECTS } from './labels';
-import { isFeedback, isMark, isReport, store, type OutboxEntry } from './store';
+import { isComment, isFeedback, isMark, isReport, store, type OutboxEntry } from './store';
 import { sync, useSync } from './sync';
 
 /** Everything this account submitted that isn't saved on the server. Empty while it loads. */
@@ -49,7 +49,7 @@ export function Problems({ entries }: { entries: OutboxEntry[] }) {
   if (problems.length === 0) return null;
 
   function remove(entry: OutboxEntry) {
-    if (isMark(entry) || entry.status === 'held' || window.confirm(`Delete your unsent ${isFeedback(entry) ? 'feedback on' : 'report for'} ${entry.tuteeName}? This can't be undone.`)) {
+    if (isMark(entry) || entry.status === 'held' || window.confirm(`Delete your unsent ${isComment(entry) ? 'comment on' : isFeedback(entry) ? 'feedback on' : 'report for'} ${entry.tuteeName}? This can't be undone.`)) {
       void store.outbox.delete(entry.seq);
     }
   }
@@ -60,11 +60,11 @@ export function Problems({ entries }: { entries: OutboxEntry[] }) {
         {problems.map((e) => (
           <li key={e.seq} className="callout">
             <b>
-              {e.tuteeName}, {isMark(e) ? 'attendance' : isFeedback(e) ? 'feedback' : SUBJECTS[e.subject]}
+              {e.tuteeName}, {isMark(e) ? 'attendance' : isFeedback(e) ? 'feedback' : isComment(e) ? 'comment' : SUBJECTS[e.subject]}
             </b>
             <span>{e.status === 'held' ? HELD : e.error}</span>
             <div className="actions">
-              {!isMark(e) && e.status !== 'held' && (
+              {!isMark(e) && !isComment(e) && e.status !== 'held' && (
                 <Link to={isFeedback(e) ? `../modules/${e.feedback.moduleId}` : `../reports/${e.sessionId}/${e.tuteeId}/${e.subject}`} className="plain">
                   Open it
                 </Link>

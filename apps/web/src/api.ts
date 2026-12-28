@@ -64,7 +64,7 @@ export async function post<T>(path: string, body: unknown, schema: ZodType<T>): 
 }
 
 /** For changes that send nothing back. */
-export async function send(path: string, body: unknown = {}, method: 'POST' | 'PUT' = 'POST'): Promise<void> {
+export async function send(path: string, body: unknown = {}, method: 'POST' | 'PUT' | 'PATCH' = 'POST'): Promise<void> {
   await request(path, body, {}, method);
 }
 

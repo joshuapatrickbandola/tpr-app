@@ -276,7 +276,7 @@ section ol { margin-bottom: 8px; }
 .slot { margin: 10px 0 16px; }
 .slot h3 { margin: 0; color: var(--black-3); font-size: 12px; font-weight: 300; }
 .seat { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 10px; min-height: 54px; padding: 5px 6px; border-bottom: 0.5px solid var(--divider); line-height: 17px; }
-.slot select, .two select {
+.slot select, .two select, .field select {
   width: 100%;
   min-height: 44px;
   padding: 6px 8px;
@@ -306,3 +306,6 @@ section ol { margin-bottom: 8px; }
 .answers { display: grid; gap: 16px; }
 .dots { display: flex; flex: none; flex-wrap: wrap; gap: 8px; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Comments */
+.typed { overflow-wrap: anywhere; white-space: pre-line; }

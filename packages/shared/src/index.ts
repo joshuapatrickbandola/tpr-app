@@ -4,6 +4,7 @@ export * from './assessments.ts';
 export * from './assignments.ts';
 export * from './attendance.ts';
 export * from './auth.ts';
+export * from './comments.ts';
 export * from './email.ts';
 export * from './heldReports.ts';
 export * from './join.ts';

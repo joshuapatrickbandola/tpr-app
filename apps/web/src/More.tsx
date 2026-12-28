@@ -6,6 +6,7 @@ const ROWS = [
   { to: 'groups', label: 'Groups', about: 'Separate Math and English groups' },
   { to: 'modules', label: 'Modules', about: 'Syllabus, print counts and results' },
   { to: 'feedback', label: 'Module feedback', about: 'What tutors said' },
+  { to: 'comments', label: 'Comments', about: 'Open and resolved' },
 ];
 
 /** S5. The other rows come with their screens in later phases. */

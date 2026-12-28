@@ -4,6 +4,7 @@ import {
   markTutorSchema,
   saveFeedbackSchema,
   saveReportSchema,
+  sendCommentSchema,
   syncOutcomeSchema,
   type Division,
   type FormOption,
@@ -13,6 +14,7 @@ import {
   type VersionStatus,
 } from '@tpr/shared';
 import { markTutee, markTutor } from './attendance';
+import { saveComment } from './comments';
 import { select, type Database } from './database';
 import { saveFeedback } from './modules';
 import { listOptions, saveReport } from './reports';
@@ -105,6 +107,13 @@ export async function sync(
       if (!feedback.success) return NOT_VALID;
       if (accessEndedAt && correct(feedback.data.submittedAt) > accessEndedAt.getTime()) return NO_ACCESS;
       return saveFeedback(db, { ...place, mutationId }, feedback.data);
+    }
+    if (entry.kind === 'comment') {
+      const comment = sendCommentSchema.safeParse(entry.comment);
+      if (!comment.success) return NOT_VALID;
+      const sent = correct(comment.data.submittedAt);
+      if (accessEndedAt && sent > accessEndedAt.getTime()) return NO_ACCESS;
+      return saveComment(db, { ...place, mutationId }, comment.data, new Date(Math.min(sent, receivedAt.getTime())));
     }
     const report = saveReportSchema.safeParse(entry.report);
     if (entry.kind !== 'report' || !report.success) return NOT_VALID;
