@@ -55,12 +55,12 @@ export function Today(props: Props) {
     );
   }
 
-  const { reports, isOver, needTutor, conflicts, assessments } = data;
+  const { reports, isOver, needTutor, conflicts, assessments, held } = data;
   const isIn = reports.filter((r) => r.isIn).length;
   const left = reports.length - isIn;
   const followUps = reports.filter((r) => r.followUps.length > 0).length;
   const refreshers = reports.filter((r) => r.review).length;
-  const needsYou = needTutor + conflicts.length + assessments + followUps;
+  const needsYou = needTutor + conflicts.length + assessments + held + followUps;
   const tutors = stillToCome(reports);
   const label = (s: typeof session) => `Session ${s.number} - ${longDate(s.heldOn)}`;
   return (
@@ -114,6 +114,14 @@ export function Today(props: Props) {
           ))}
           {assessments > 0 && (
             <Row to={`${base}/assessments`} title={`${assessments} ready for a tier assessment`} about="Finished the last lesson in their tier" />
+          )}
+          {held > 0 && (
+            <Row
+              to={`${base}/held-reports`}
+              title={`${held} held ${held === 1 ? 'report' : 'reports'}`}
+              about="Sent after the tutee went to another tutor"
+              status="Decide"
+            />
           )}
           {followUps > 0 && <Row to={`${base}/follow-ups${query}`} title={`${followUps} to follow up`} about="Flagged by tutors in their reports" />}
         </ul>

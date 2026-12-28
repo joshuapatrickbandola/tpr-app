@@ -3,6 +3,7 @@ import {
   assignSchema,
   can,
   createSessionSchema,
+  decideHeldSchema,
   googleSignInSchema,
   joinRequestSchema,
   joinSchema,
@@ -21,6 +22,7 @@ import { getBoard } from './attendance';
 import { verifyGoogleSignIn } from './auth';
 import { bootstrap } from './bootstrap';
 import type { Database } from './database';
+import { decideHeldReport, listHeldReports } from './heldReports';
 import { getTuteeReport } from './history';
 import { moveGroup } from './groups';
 import { askToJoin, checkCode, enter } from './join';
@@ -215,6 +217,20 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     if (!can(access.actor, 'seeAllReports') || (asked !== undefined && !/^[0-9]{1,9}$/.test(asked))) return c.json(NOT_FOUND, 404);
     const overview = await getOverview(db, access.versionId, asked === undefined ? null : Number(asked));
     return overview ? c.json(overview) : c.json(NOT_FOUND, 404);
+  });
+
+  version.get('/held-reports', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'decideHeldReports') ? c.json(await listHeldReports(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.post(`/held-reports/:id{${UUID}}`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'decideHeldReports')) return c.json(NOT_FOUND, 404);
+    const body = decideHeldSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    const problem = await decideHeldReport(db, access, c.req.param('id').toLowerCase(), body.data.accept);
+    return problem ? c.json({ error: problem }, 409) : c.body(null, 204);
   });
 
   version.get('/assessments', async (c) => {

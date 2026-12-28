@@ -31,6 +31,7 @@ const RULES = {
   chooseErdaDeputy: { who: ['ERDA'], deputyOnly: true },
   createSessions: { who: ['ERDA'] },
   seeAllReports: { who: ['ERDA'], viewOnly: true },
+  decideHeldReports: { who: ['ERDA'] },
   seeModuleResults: { who: ['DLR', 'ERDA'], viewOnly: true },
   seeModuleFeedback: { who: ['DLR', 'ERDA'], viewOnly: true },
   uploadModuleFiles: { who: ['DLR', 'ERDA'] },

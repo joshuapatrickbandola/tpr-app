@@ -17,7 +17,7 @@ export async function getOverview(db: Database, versionId: number, askedFor: num
   const session = askedFor === null ? listed[0] : listed.find((s) => s.id === askedFor);
   if (askedFor !== null && !session) return null;
 
-  const [rows, board, [waiting]] = await Promise.all([
+  const [rows, board, [waiting], [held]] = await Promise.all([
     select<Row>(
       db,
       `SELECT a.tutee_id AS "tuteeId", t.first_name AS "firstName", t.last_name AS "lastName", g.grade, a.subject,
@@ -47,6 +47,7 @@ export async function getOverview(db: Database, versionId: number, askedFor: num
        ) newest WHERE awaiting_assessment`,
       [versionId],
     ),
+    select<{ n: number }>(db, 'SELECT count(*)::int AS n FROM held_reports WHERE version_id = $1 AND decided_at IS NULL', [versionId]),
   ]);
 
   const assigned = new Map(board?.assignments.map((a) => [`${a.tuteeId} ${a.subject}`, a]));
@@ -63,5 +64,6 @@ export async function getOverview(db: Database, versionId: number, askedFor: num
     ),
     conflicts: (board?.tutees ?? []).filter((t) => t.conflict).map((t) => `${t.lastName}, ${t.firstName}`),
     assessments: waiting!.n,
+    held: held!.n,
   };
 }

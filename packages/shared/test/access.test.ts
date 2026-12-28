@@ -24,6 +24,7 @@ const TABLE: Record<Permission, string[]> = {
   chooseErdaDeputy: ['ERDA deputy'],
   createSessions: ERDA,
   seeAllReports: ERDA,
+  decideHeldReports: ERDA,
   seeModuleResults: [...DLR, ...ERDA],
   seeModuleFeedback: [...DLR, ...ERDA],
   uploadModuleFiles: [...DLR, ...ERDA],

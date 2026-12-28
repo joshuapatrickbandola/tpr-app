@@ -6,6 +6,7 @@ import { Assignments } from './Assignments';
 import { Attendance } from './Attendance';
 import { Groups } from './Groups';
 import { More } from './More';
+import { HeldReports, HeldReportScreen } from './HeldReports';
 import { WaitingBar } from './Outbox';
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
@@ -92,6 +93,8 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {isErda && <Route path="sessions" element={<Sessions versionId={version.id} />} />}
         {isErda && <Route path="assessments" element={<Assessments versionId={version.id} />} />}
         {isErda && <Route path="assessments/:placementId" element={<AssessmentScreen versionId={version.id} />} />}
+        {isErda && <Route path="held-reports" element={<HeldReports versionId={version.id} />} />}
+        {isErda && <Route path="held-reports/:heldId" element={<HeldReportScreen versionId={version.id} />} />}
         {isErda && <Route path="groups" element={<Groups account={account} versionId={version.id} />} />}
         <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} />} />
         <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />

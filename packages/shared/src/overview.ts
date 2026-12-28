@@ -30,6 +30,8 @@ export const overviewSchema = z.object({
   conflicts: z.array(z.string()),
   /** Tutees waiting for a tier assessment, from any session. */
   assessments: z.number(),
+  /** Reports for reassigned tutees that ERDA hasn't decided on, from any session. */
+  held: z.number(),
 });
 export type Overview = z.infer<typeof overviewSchema>;
 export type OverviewReport = Overview['reports'][number];
