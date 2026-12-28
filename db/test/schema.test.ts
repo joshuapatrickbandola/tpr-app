@@ -1,10 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createTestDatabase } from './database.ts';
 
-// A temporary Postgres in memory. These tests never touch the real database.
-const db = new PGlite();
-const folder = new URL('../migrations/', import.meta.url);
+let db: PGlite;
 
 const TUTOR = '00000000-0000-4000-8000-000000000001';
 const TUTEE = '00000000-0000-4000-8000-000000000002';
@@ -32,7 +30,7 @@ const report = (id: string, extra: { subject?: string; tier?: string; finished?:
           ${extra.finished ?? 0}, 0, 0, 'yes', now())`;
 
 beforeAll(async () => {
-  for (const file of readdirSync(folder).sort()) await db.exec(readFileSync(new URL(file, folder), 'utf8'));
+  db = await createTestDatabase();
   // Made-up records that every test can build on.
   await db.exec(`
     INSERT INTO users (id, email, full_name) VALUES ('${TUTOR}', 'sample.tutor@student.ateneo.edu', 'Sample Tutor');

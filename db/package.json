@@ -5,12 +5,18 @@
   "scripts": {
     "migrate": "node --env-file=../apps/api/.dev.vars ../node_modules/node-pg-migrate/bin/node-pg-migrate.js up -m migrations",
     "test": "vitest run",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "seed": "node --env-file=../apps/api/.dev.vars seed/run.ts seed",
+    "role": "node --env-file=../apps/api/.dev.vars seed/run.ts role"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "node-pg-migrate": "^9.0.1",
     "pg": "^8.23.1"
+  },
+  "dependencies": {
+    "@tpr/shared": "*"
   }
 }

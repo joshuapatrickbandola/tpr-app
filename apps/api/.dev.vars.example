@@ -5,3 +5,6 @@ GOOGLE_CLIENT_ID=
 # From Neon: Connect, with "Connection pooling" off. It holds the database password,
 # so put the real one in .dev.vars only.
 DATABASE_URL=
+
+# Your own student email, used only by "npm run db:role" to test each role.
+MY_EMAIL=
