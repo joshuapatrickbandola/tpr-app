@@ -16,14 +16,20 @@ export function gradeNow(): 5 | 6 {
   return new Date(Date.now() + 8 * 3_600_000).getUTCHours() < 12 ? 5 : 6;
 }
 
-/** Attendance and assignments for the current session, kept fresh while on screen. */
-export function useBoard(account: string, versionId: number) {
-  const { saves } = useSync();
+/** Counts up while the screen is open, to load again what other people change. */
+export function useTick() {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => document.visibilityState === 'visible' && setTick((n) => n + 1), EVERY);
     return () => clearInterval(timer);
   }, []);
+  return { tick, reload: () => setTick((n) => n + 1) };
+}
+
+/** Attendance and assignments for the current session, kept fresh while on screen. */
+export function useBoard(account: string, versionId: number) {
+  const { saves } = useSync();
+  const { tick, reload } = useTick();
   const board = useLoad(boardPath(versionId), boardSchema, false, { refresh: saves + tick, offline: { account, versionId } });
-  return { ...board, reload: () => setTick((n) => n + 1) };
+  return { ...board, reload };
 }

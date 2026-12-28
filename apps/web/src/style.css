@@ -293,3 +293,10 @@ section ol { margin-bottom: 8px; }
 .seat .error { color: var(--red-1); }
 .group b { flex: none; font-weight: 600; }
 .group b + span { text-align: right; }
+
+/* Today */
+.progress { display: grid; grid-template-columns: 112px minmax(0, 1fr) 44px; align-items: center; gap: 12px; min-height: 26px; font-size: 12px; }
+.progress b { text-align: right; }
+.progress div { height: 3px; background: #e4e4e4; }
+.progress i { display: block; height: 100%; background: var(--black-1); }
+.more { width: 100%; margin-top: 12px; }

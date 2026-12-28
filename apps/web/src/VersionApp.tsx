@@ -10,6 +10,7 @@ import { WaitingBar } from './Outbox';
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
 import { Sessions } from './Sessions';
+import { FollowUps, Refreshers, Today } from './Today';
 import { Tutees } from './Tutees';
 import { TuteeReportScreen } from './TuteeReportScreen';
 import { TuteeScreen } from './TuteeScreen';
@@ -25,6 +26,7 @@ const STAFF_TABS = [
   TUTEES,
 ];
 const ERDA_TABS = [
+  { to: 'today', label: 'Today', icon: 'M3 11l9-8 9 8v10H3z' },
   { ...STAFF_TABS[0]!, label: 'Attend' },
   { ...STAFF_TABS[1]!, label: 'Assign' },
   TUTEES,
@@ -83,6 +85,9 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         )}
         {runsSession && <Route path="attendance" element={<Attendance account={account} versionId={version.id} />} />}
         {runsSession && <Route path="assignments" element={<Assignments account={account} versionId={version.id} />} />}
+        {isErda && <Route path="today" element={<Today account={account} versionId={version.id} />} />}
+        {isErda && <Route path="refreshers" element={<Refreshers account={account} versionId={version.id} />} />}
+        {isErda && <Route path="follow-ups" element={<FollowUps account={account} versionId={version.id} />} />}
         {isErda && <Route path="more" element={<More versionId={version.id} />} />}
         {isErda && <Route path="sessions" element={<Sessions versionId={version.id} />} />}
         {isErda && <Route path="assessments" element={<Assessments versionId={version.id} />} />}

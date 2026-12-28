@@ -1,5 +1,5 @@
 import { seed, setDay, STAFF, TUTORS } from '@tpr/db/testing';
-import { assessmentListSchema, bootstrapSchema, reportFormSchema, syncResponseSchema, type Subject } from '@tpr/shared';
+import { assessmentListSchema, bootstrapSchema, overviewSchema, reportFormSchema, syncResponseSchema, type Subject } from '@tpr/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApi } from './helpers';
 
@@ -221,5 +221,59 @@ describe('tier assessments', () => {
       expect((await api.get(`/v/${version}/assessments`, who)).status).toBe(404);
       expect((await record(placementId, 'basic', null, who)).status).toBe(404);
     }
+  });
+});
+
+describe("ERDA's overview", () => {
+  const overview = async (query = '') => overviewSchema.parse(await (await api.get(`/v/${version}/overview${query}`, erda)).json());
+  beforeEach(() => api.db.exec('DELETE FROM placements WHERE awaiting_assessment; DELETE FROM tutee_attendance; DELETE FROM tutor_attendance'));
+
+  it('counts due and sent reports, refreshers and follow-ups', async () => {
+    const before = await overview();
+    expect(before).toMatchObject({ sessionId: session[7], isOver: false, conflicts: [], assessments: 0, needTutor: 120 });
+    expect(before.reports).toHaveLength(120);
+    expect(before.sessions.map((s) => s.number)).toEqual([7, 6, 5, 4, 3, 2, 1]);
+    const { id } = await one<{ id: number }>(`SELECT id FROM form_options WHERE version_id = ${version} AND label = 'Contact the parent'`);
+    await save(7, 'review');
+    await api.db.exec(`INSERT INTO report_options (report_id, option_id) SELECT id, ${id} FROM reports`);
+    const after = await overview();
+    expect(after.reports.filter((r) => r.isIn)).toEqual([
+      expect.objectContaining({ tuteeId: tutee, subject: 'math', review: expect.any(String), followUps: ['Contact the parent'] }),
+    ]);
+    expect(after.needTutor).toBe(119); // a sent report doesn't need a tutor
+  });
+
+  it("leaves out absent people's reports, and shows disagreements and assessments", async () => {
+    const someone = STAFF[0]!.id;
+    await startAt(6);
+    await save(6, 'yes');
+    await api.db.exec(`INSERT INTO tutee_attendance (session_id, tutee_id, status, marked_by, conflict_status, conflict_by)
+      VALUES (${session[7]}, '${tutee}', 'absent', '${someone}', 'present', '${STAFF[1]!.id}');
+      INSERT INTO tutor_attendance (session_id, tutor_id, grade, status, marked_by)
+      SELECT DISTINCT ${session[7]}, a.tutor_id, g.grade, 'present'::presence, '${someone}'::uuid FROM assignments a JOIN groups g ON g.id = a.group_id WHERE a.session_id = ${session[7]}`);
+    const now = await overview();
+    expect(now.reports).toHaveLength(118);
+    expect(now).toMatchObject({ needTutor: 0, assessments: 1 });
+    expect(now.conflicts).toHaveLength(1);
+  });
+
+  it('keeps showing the last session from Tuesday, with its missing reports', async () => {
+    await setDay(api.db, 'tuesday');
+    expect(await overview()).toMatchObject({ sessionId: session[7], isOver: true, needTutor: 0 });
+    expect(await overview(`?session=${session[5]}`)).toMatchObject({ sessionId: session[5], isOver: true });
+    for (const query of [`?session=${session[8]}`, '?session=99999', '?session=x']) {
+      expect((await api.get(`/v/${version}/overview${query}`, erda)).status).toBe(404);
+    }
+  });
+
+  it('is only for ERDA, with no health or contact details', async () => {
+    const dee = await api.signInAs(STAFF.find((s) => s.division === 'DEE')!.email);
+    const dlr = await api.signInAs(STAFF.find((s) => s.division === 'DLR')!.email);
+    for (const who of [cookie, dee, dlr]) expect((await api.get(`/v/${version}/overview`, who)).status).toBe(404);
+    expect((await api.get(`/v/${version}/overview`, erda, { 'X-View': 'tutor' })).status).toBe(404);
+    const { reports } = (await (await api.get(`/v/${version}/overview`, erda)).json()) as { reports: object[] };
+    expect(Object.keys(reports[0]!).sort()).toEqual(
+      ['firstName', 'followUps', 'grade', 'isIn', 'lastName', 'review', 'subject', 'tuteeId', 'tutorId', 'tutorName'],
+    );
   });
 });

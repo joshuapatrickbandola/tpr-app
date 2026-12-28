@@ -10,7 +10,7 @@ import { useLoad } from './useLoad';
 export function Assessments({ versionId }: { versionId: number }) {
   const { data, error, retry } = useLoad(`/v/${versionId}/assessments`, assessmentListSchema, false);
   return (
-    <Screen title="Tier assessments" sub="Finished all six lessons" back={`/v/${versionId}/more`}>
+    <Screen title="Tier assessments" sub="Finished all six lessons" back={`/v/${versionId}/today`}>
       {!data ? (
         <Loading error={error} onRetry={retry} />
       ) : data.length === 0 ? (

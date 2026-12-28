@@ -26,6 +26,7 @@ import { moveGroup } from './groups';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
+import { getOverview } from './overview';
 import { getReportForm } from './reports';
 import { createSession, getSessionList } from './sessions';
 import { sync } from './sync';
@@ -206,6 +207,14 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     if (!body.success) return c.json({ error: 'Choose a date.' }, 400);
     const problem = await createSession(db, access, body.data.heldOn);
     return problem ? c.json({ error: problem }, 409) : c.body(null, 204);
+  });
+
+  version.get('/overview', async (c) => {
+    const { db, access } = c.var;
+    const asked = c.req.query('session');
+    if (!can(access.actor, 'seeAllReports') || (asked !== undefined && !/^[0-9]{1,9}$/.test(asked))) return c.json(NOT_FOUND, 404);
+    const overview = await getOverview(db, access.versionId, asked === undefined ? null : Number(asked));
+    return overview ? c.json(overview) : c.json(NOT_FOUND, 404);
   });
 
   version.get('/assessments', async (c) => {

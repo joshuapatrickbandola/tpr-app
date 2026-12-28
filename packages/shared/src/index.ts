@@ -7,6 +7,7 @@ export * from './auth.ts';
 export * from './email.ts';
 export * from './join.ts';
 export * from './lessons.ts';
+export * from './overview.ts';
 export * from './reportForm.ts';
 export * from './reports.ts';
 export * from './schedule.ts';
