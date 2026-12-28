@@ -7,6 +7,7 @@ import {
   joinRequestSchema,
   joinSchema,
   moveGroupSchema,
+  recordAssessmentSchema,
   syncRequestSchema,
   type SignInStart,
 } from '@tpr/shared';
@@ -14,6 +15,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import type { JWTVerifyGetKey } from 'jose';
+import { listAssessments, recordAssessment } from './assessments';
 import { assign } from './assignments';
 import { getBoard } from './attendance';
 import { verifyGoogleSignIn } from './auth';
@@ -203,6 +205,20 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     const body = createSessionSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'Choose a date.' }, 400);
     const problem = await createSession(db, access, body.data.heldOn);
+    return problem ? c.json({ error: problem }, 409) : c.body(null, 204);
+  });
+
+  version.get('/assessments', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'recordTiersAndGroups') ? c.json(await listAssessments(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.post('/assessments', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'recordTiersAndGroups')) return c.json(NOT_FOUND, 404);
+    const body = recordAssessmentSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    const problem = await recordAssessment(db, access, body.data);
     return problem ? c.json({ error: problem }, 409) : c.body(null, 204);
   });
 

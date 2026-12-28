@@ -70,7 +70,7 @@ beforeAll(async () => {
   tutee = (await one<{ tutee_id: string }>(`SELECT tutee_id FROM assignments WHERE tutor_id = '${TUTOR.id}' ORDER BY tutee_id LIMIT 1`)).tutee_id;
 });
 beforeEach(async () => {
-  await api.db.exec(`DELETE FROM reports; DELETE FROM held_reports; UPDATE tutees SET assignments_allowed = true; UPDATE form_options SET active = true`);
+  await api.db.exec(`DELETE FROM placements WHERE report_id IS NOT NULL; DELETE FROM reports; DELETE FROM held_reports; UPDATE tutees SET assignments_allowed = true; UPDATE form_options SET active = true`);
   await setDay(api.db, 'saturday');
 });
 afterAll(() => api.db.close());
@@ -124,7 +124,7 @@ describe('sending a report', () => {
     const activity = await optionId('Worksheet');
     expect((await save(7, { subject: 'english', optionIds: [activity, english.id] })).status).toBe('saved');
     expect(await saved()).toBe(2);
-    await api.db.exec(`DELETE FROM reports; UPDATE assignments SET tutor_id = '${id}' WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`);
+    await api.db.exec(`DELETE FROM placements WHERE report_id IS NOT NULL; DELETE FROM reports; UPDATE assignments SET tutor_id = '${id}' WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`);
     await swap(TUTORS[100]!.id, TUTOR.id);
   });
 
@@ -152,7 +152,7 @@ describe('sending a report', () => {
     );
     expect(row).toEqual({ flagged: false, early: true, offset: -5, opened: true });
 
-    await api.db.exec('DELETE FROM reports');
+    await api.db.exec('DELETE FROM placements WHERE report_id IS NOT NULL; DELETE FROM reports');
     await save(7, { submittedAt: hours(-24 * 5) });
     expect(await one('SELECT time_flagged FROM reports')).toEqual({ time_flagged: true });
   });
@@ -167,7 +167,7 @@ describe('sending a report', () => {
       expect((await save(7, { optionIds })).status).toBe('refused');
     }
     expect((await save(7, { optionIds: [activity, takeHome] })).status).toBe('saved');
-    await api.db.exec('DELETE FROM reports; UPDATE tutees SET assignments_allowed = false');
+    await api.db.exec('DELETE FROM placements WHERE report_id IS NOT NULL; DELETE FROM reports; UPDATE tutees SET assignments_allowed = false');
     expect((await save(7, { optionIds: [activity, takeHome] })).status).toBe('refused');
     expect((await save(7, { finished: 4 })).status).toBe('refused');
     expect((await save(7, { ready: 'maybe' as 'yes' })).status).toBe('refused');
@@ -284,7 +284,7 @@ describe('syncing', () => {
     expect(await saved()).toBe(0);
 
     expect((await save(7, {}, await signIn(TUTORS[80]!.email))).status).toBe('saved');
-    await api.db.exec('DELETE FROM reports');
+    await api.db.exec('DELETE FROM placements WHERE report_id IS NOT NULL; DELETE FROM reports');
     await assign(TUTOR.id);
   });
 

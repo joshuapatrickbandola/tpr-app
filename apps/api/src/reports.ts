@@ -14,6 +14,7 @@ import {
   type Tier,
 } from '@tpr/shared';
 import { select, type Database } from './database';
+import { moveUp, placementThatDay } from './placements';
 import { findReachable, listSessions, type Session } from './sessions';
 import type { Access } from './tutees';
 
@@ -41,6 +42,8 @@ interface Assigned {
   continued: boolean;
   nextTitle: string | null;
   nextContinued: boolean;
+  refresherTitle: string | null;
+  beforeAssessment: boolean;
 }
 
 type SavedReport = Omit<ReportAnswers, 'optionIds'> & {
@@ -80,19 +83,20 @@ async function findAssigned(db: Database, access: Tutor, place: Place): Promise<
     `SELECT t.first_name AS "firstName", t.last_name AS "lastName", g.grade, t.health_note AS "healthNote",
             t.assignments_allowed AS "assignmentsAllowed", g.number AS "group", g.slot, p.tier, p.lesson,
             m.title AS "moduleTitle", coalesce(l.continued, false) AS continued,
-            nm.title AS "nextTitle", coalesce(nl.continued, false) AS "nextContinued"
+            nm.title AS "nextTitle", coalesce(nl.continued, false) AS "nextContinued",
+            rm.title AS "refresherTitle", that_day.awaiting_assessment AS "beforeAssessment"
      FROM assignments a
      JOIN tutees t ON t.id = a.tutee_id
      JOIN groups g ON g.id = a.group_id
-     LEFT JOIN LATERAL (
-       SELECT tier, lesson FROM (
-         SELECT tier, lesson, 1 AS choice, 0::bigint AS id FROM reports
-         WHERE (session_id, tutee_id, subject) = (a.session_id, a.tutee_id, a.subject)
-         UNION ALL
-         SELECT tier, lesson, 2, id FROM placements
-         WHERE version_id = $5 AND tutee_id = a.tutee_id AND subject = a.subject
-       ) either ORDER BY choice, id DESC LIMIT 1
-     ) p ON true
+     LEFT JOIN LATERAL (${placementThatDay('$5')}) that_day ON true
+     LEFT JOIN reports rep ON (rep.session_id, rep.tutee_id, rep.subject) = (a.session_id, a.tutee_id, a.subject)
+     CROSS JOIN LATERAL (SELECT coalesce(rep.tier, that_day.tier) AS tier, coalesce(rep.lesson, that_day.lesson) AS lesson) p
+     -- Only the very next report gets the reminder.
+     LEFT JOIN modules rm ON rm.id = that_day.refresher_module_id AND that_day.report_id = (
+       SELECT r.id FROM reports r JOIN sessions s ON s.id = r.session_id JOIN rounds ro ON ro.id = s.round_id
+       WHERE ro.version_id = $5 AND r.tutee_id = a.tutee_id AND r.subject = a.subject
+         AND s.held_on < (SELECT held_on FROM sessions WHERE id = a.session_id)
+       ORDER BY s.held_on DESC LIMIT 1)
      LEFT JOIN path_lessons l ON (l.version_id, l.subject, l.tier, l.grade, l.lesson) = ($5, a.subject, p.tier, g.grade, p.lesson)
      LEFT JOIN modules m ON m.id = l.module_id
      LEFT JOIN path_lessons nl ON (nl.version_id, nl.subject, nl.tier, nl.grade, nl.lesson) = ($5, a.subject, p.tier, g.grade, p.lesson + 1)
@@ -163,6 +167,9 @@ export async function getReportForm(db: Database, access: Access, place: Place):
             number: lesson,
             moduleTitle,
             continued: assigned.continued,
+            refresher: assigned.refresherTitle
+              ? { moduleTitle: assigned.refresherTitle, beforeAssessment: assigned.beforeAssessment }
+              : null,
             next: assigned.nextTitle ? { moduleTitle: assigned.nextTitle, continued: assigned.nextContinued } : null,
           }
         : null,
@@ -286,7 +293,7 @@ async function holdReport(
 }
 
 /**
- * Saves the report, its choices and the mutation in one statement, so it is all saved or not at all.
+ * Saves the report, its choices, the tutee's move and the mutation in one statement, so it is all saved or not at all.
  * An edit keeps the first submit time, tier and lesson. Null if someone else got there first.
  */
 async function writeReport(
@@ -306,10 +313,7 @@ async function writeReport(
               $15::timestamptz, $16::int, $17::boolean
        FROM assignments a
        JOIN groups g ON g.id = a.group_id
-       JOIN LATERAL (
-         SELECT tier, lesson FROM placements
-         WHERE version_id = $18 AND tutee_id = a.tutee_id AND subject = a.subject ORDER BY id DESC LIMIT 1
-       ) p ON true
+       JOIN LATERAL (${placementThatDay('$18')}) p ON true
        JOIN path_lessons l ON (l.version_id, l.subject, l.tier, l.grade, l.lesson) = ($18, a.subject, p.tier, g.grade, p.lesson)
        WHERE a.session_id = $2 AND a.tutee_id = $3::uuid AND a.subject = $4::subject AND a.tutor_id = $5::uuid
        FOR SHARE OF a -- waits for a reassignment that is happening now, then checks the tutor again
@@ -318,8 +322,8 @@ async function writeReport(
          participation = excluded.participation, last_plan_helped = excluded.last_plan_helped,
          ready = excluded.ready, notes = excluded.notes, version = reports.version + 1
        WHERE reports.version = $19 AND reports.tutor_id = excluded.tutor_id
-       RETURNING id, version
-     ), removed AS (
+       RETURNING id, version, session_id, tutee_id, subject, tier, lesson, module_id, ready
+     ), ${moveUp('$18')}, removed AS (
        DELETE FROM report_options WHERE report_id IN (SELECT id FROM saved) AND option_id <> ALL ($20::int[])
      ), added AS (
        INSERT INTO report_options (report_id, option_id)

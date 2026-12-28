@@ -1,5 +1,6 @@
 import { hasStarted, isReportDue, reportStatus, type Bootstrap, type Presence, type Subject, type Tier } from '@tpr/shared';
 import { select, type Database } from './database';
+import { placementThatDay } from './placements';
 import { listSessions } from './sessions';
 import type { Access } from './tutees';
 
@@ -33,19 +34,16 @@ export async function bootstrap(db: Database, access: Access, askedFor: number |
     db,
     `SELECT a.tutee_id AS "tuteeId", t.first_name AS "firstName", t.last_name AS "lastName", a.subject,
             g.number AS "group", coalesce(rep.tier, p.tier) AS tier, rep.submitted_at AS "submittedAt",
-            ta.status AS "tuteePresence", va.status AS "tutorPresence", l.module_id AS "moduleId",
+            ta.status AS "tuteePresence", va.status AS "tutorPresence", coalesce(rep.module_id, l.module_id) AS "moduleId",
             EXISTS (SELECT FROM module_feedback f
-                    WHERE f.tutor_id = $2 AND f.module_id = l.module_id AND f.round_id = g.round_id) AS "hasFeedback"
+                    WHERE f.tutor_id = $2 AND f.module_id = coalesce(rep.module_id, l.module_id) AND f.round_id = g.round_id) AS "hasFeedback"
      FROM assignments a
      JOIN tutees t ON t.id = a.tutee_id
      JOIN groups g ON g.id = a.group_id
      LEFT JOIN reports rep ON (rep.session_id, rep.tutee_id, rep.subject) = (a.session_id, a.tutee_id, a.subject)
      LEFT JOIN tutee_attendance ta ON ta.session_id = a.session_id AND ta.tutee_id = a.tutee_id
      LEFT JOIN tutor_attendance va ON va.session_id = a.session_id AND va.tutor_id = a.tutor_id AND va.grade = g.grade
-     LEFT JOIN LATERAL (
-       SELECT tier, lesson FROM placements
-       WHERE version_id = $3 AND tutee_id = a.tutee_id AND subject = a.subject ORDER BY id DESC LIMIT 1
-     ) p ON true
+     LEFT JOIN LATERAL (${placementThatDay('$3')}) p ON true
      LEFT JOIN path_lessons l ON l.version_id = $3 AND l.subject = a.subject AND l.tier = p.tier
        AND l.grade = g.grade AND l.lesson = p.lesson
      WHERE a.session_id = $1 AND a.tutor_id = $2

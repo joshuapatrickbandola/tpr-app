@@ -94,6 +94,8 @@ export const reportFormSchema = z.object({
       number: z.number(),
       moduleTitle: z.string(),
       continued: z.boolean(),
+      /** The module the last session's tutor asked to review first. Forms saved on phones before this existed have none. */
+      refresher: z.object({ moduleTitle: z.string(), beforeAssessment: z.boolean() }).nullable().default(null),
       /** Null on the last lesson of a tier. */
       next: z.object({ moduleTitle: z.string(), continued: z.boolean() }).nullable(),
     })

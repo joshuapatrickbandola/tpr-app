@@ -74,6 +74,16 @@ export function ReportScreen({ account, versionId, tutorView }: Props) {
       ) : (
         <p>This tutee has no tier in {SUBJECTS[form.subject]} yet. Ask ERDA to set one before you send a report.</p>
       )}
+      {form.lesson?.refresher && (
+        <div className="callout">
+          <b>Start with a refresher</b>
+          <span>
+            {form.lesson.refresher.beforeAssessment
+              ? `Last session's tutor asked for a review of ${form.lesson.refresher.moduleTitle} before ${tutee.firstName}'s tier assessment.`
+              : `Last session's tutor moved ${tutee.firstName} up but asked for a review of ${form.lesson.refresher.moduleTitle}.`}
+          </span>
+        </div>
+      )}
       {tutee.healthNote && (
         <div className="callout">
           <b>Health note</b>

@@ -1,6 +1,7 @@
 import { actorFor, can, type Me } from '@tpr/shared';
 import { useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
+import { Assessments, AssessmentScreen } from './Assessments';
 import { Assignments } from './Assignments';
 import { Attendance } from './Attendance';
 import { Groups } from './Groups';
@@ -84,6 +85,8 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {runsSession && <Route path="assignments" element={<Assignments account={account} versionId={version.id} />} />}
         {isErda && <Route path="more" element={<More versionId={version.id} />} />}
         {isErda && <Route path="sessions" element={<Sessions versionId={version.id} />} />}
+        {isErda && <Route path="assessments" element={<Assessments versionId={version.id} />} />}
+        {isErda && <Route path="assessments/:placementId" element={<AssessmentScreen versionId={version.id} />} />}
         {isErda && <Route path="groups" element={<Groups account={account} versionId={version.id} />} />}
         <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} />} />
         <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
