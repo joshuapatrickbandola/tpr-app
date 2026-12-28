@@ -1,5 +1,5 @@
 import { seed, setDay, STAFF, TUTEES, TUTORS } from '@tpr/db/testing';
-import { boardSchema, syncResponseSchema, type MarkTutee } from '@tpr/shared';
+import { boardSchema, syncResponseSchema, type MarkTutee, type MarkTutor } from '@tpr/shared';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestApi } from './helpers';
 
@@ -35,7 +35,7 @@ beforeAll(async () => {
   await api.db.exec('UPDATE version_members SET joined_at = now() WHERE joined_at IS NULL');
   session = (await board()).session!.id;
 });
-beforeEach(() => api.db.exec('DELETE FROM tutee_attendance'));
+beforeEach(() => api.db.exec('DELETE FROM tutee_attendance; DELETE FROM tutor_attendance'));
 afterAll(() => api.db.close());
 
 describe('the board', () => {
@@ -51,7 +51,8 @@ describe('the board', () => {
   });
 
   it('sends names and groups only, with no health or family details', async () => {
-    const res = (await (await getBoard('ERDA deputy')).json()) as { tutees: object[] };
+    const res = (await (await getBoard('ERDA deputy')).json()) as { tutees: object[]; tutors: object[] };
+    expect(Object.keys(res.tutors[0]!).sort()).toEqual(['assigned', 'id', 'marks', 'name']);
     expect(Object.keys(res.tutees[0]!).sort()).toEqual(
       ['conflict', 'english', 'firstName', 'grade', 'id', 'lastName', 'math', 'status', 'version'].sort(),
     );
@@ -119,5 +120,70 @@ describe('marking a tutee', () => {
     const before = new Date(Date.now() - 2 * 3_600_000).toISOString();
     expect((await mark('DEE pool', 'present', 0, { markedAt: before })).status).toBe('saved');
     await api.db.exec(`UPDATE version_members SET removed_at = NULL ${where}`);
+  });
+});
+
+describe('marking a tutor', () => {
+  const tutor = TUTORS[5]!.id;
+  const find = async (id = tutor) => (await board()).tutors.find((t) => t.id === id)!;
+
+  async function markTutor(who: string, status: 'present' | 'absent', baseVersion: number, changes: Partial<MarkTutor> = {}, mutationId = crypto.randomUUID()) {
+    const now = new Date().toISOString();
+    const entry = {
+      mutationId,
+      kind: 'tutorAttendance',
+      mark: { sessionId: session, tutorId: tutor, grade: 5, status, baseVersion, markedAt: now, ...changes },
+    };
+    const { email, cookie } = people[who]!;
+    const res = await api.post(`/v/${version}/sync`, { account: email, sentAt: now, entries: [entry] }, cookie);
+    return syncResponseSchema.parse(await res.json()).results[0]!.outcome;
+  }
+
+  it('lists tutors and staff with the halves they are assigned in', async () => {
+    const { tutors } = await board();
+    expect(tutors).toHaveLength(TUTORS.length + STAFF.length);
+    const { rows } = await api.db.query<{ id: string; grade: number }>(
+      `SELECT DISTINCT a.tutor_id AS id, g.grade FROM assignments a JOIN groups g ON g.id = a.group_id WHERE a.session_id = ${session}`,
+    );
+    expect(tutors.flatMap((t) => t.assigned.map((grade) => `${t.id} ${grade}`)).sort()).toEqual(rows.map((r) => `${r.id} ${r.grade}`).sort());
+  });
+
+  it('marks each half on its own', async () => {
+    expect(await markTutor('DEE deputy', 'present', 0)).toEqual({ status: 'saved', version: 1 });
+    expect((await find()).marks).toEqual([{ grade: 5, status: 'present', version: 1 }]);
+    await markTutor('ERDA pool', 'absent', 1);
+    await markTutor('ERDA pool', 'present', 0, { grade: 6 });
+    expect((await find()).marks.sort((a, b) => a.grade - b.grade)).toEqual([
+      { grade: 5, status: 'absent', version: 2 },
+      { grade: 6, status: 'present', version: 1 },
+    ]);
+  });
+
+  it("keeps the newest answer when someone who hadn't seen it says otherwise, and tells them", async () => {
+    await markTutor('DEE deputy', 'present', 0);
+    await markTutor('DEE deputy', 'absent', 1);
+    expect(await markTutor('DEE pool', 'present', 1)).toMatchObject({ status: 'conflict', error: expect.stringContaining('absent') });
+    expect(await markTutor('DEE pool', 'absent', 0)).toEqual({ status: 'saved', version: 2 }); // they agree
+    expect((await find()).marks).toEqual([{ grade: 5, status: 'absent', version: 2 }]);
+    expect(await markTutor('DEE pool', 'present', 2)).toEqual({ status: 'saved', version: 3 });
+  });
+
+  it('saves a retry only once', async () => {
+    const id = crypto.randomUUID();
+    await markTutor('DEE deputy', 'present', 0, {}, id);
+    await markTutor('DEE deputy', 'absent', 1);
+    expect(await markTutor('DEE deputy', 'present', 0, {}, id)).toEqual({ status: 'saved', version: 1 });
+    expect((await find()).marks[0]!.status).toBe('absent');
+  });
+
+  it('is refused for tutors, DLR, people outside the version, and halves that do not exist', async () => {
+    for (const who of ['tutor', 'DLR deputy']) expect((await markTutor(who, 'present', 0)).status).toBe('refused');
+    expect((await markTutor('DEE deputy', 'present', 0, { tutorId: crypto.randomUUID() })).status).toBe('refused');
+    expect((await markTutor('DEE deputy', 'present', 0, { grade: 7 as 5 })).status).toBe('refused');
+    expect((await markTutor('DEE deputy', 'present', 0, { sessionId: 99999 })).status).toBe('refused');
+    await api.db.exec(`UPDATE version_members SET removed_at = now() WHERE user_id = '${tutor}' AND version_id = ${version}`);
+    expect((await markTutor('DEE deputy', 'present', 0)).status).toBe('refused');
+    expect(await find()).toBeUndefined();
+    await api.db.exec(`UPDATE version_members SET removed_at = NULL WHERE user_id = '${tutor}' AND version_id = ${version}`);
   });
 });

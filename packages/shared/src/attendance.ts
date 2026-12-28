@@ -15,6 +15,14 @@ export const markTuteeSchema = z.object({
 });
 export type MarkTutee = z.infer<typeof markTuteeSchema>;
 
+/** Tutors are marked once per half, because someone may come only in the morning. */
+export const markTutorSchema = markTuteeSchema.omit({ tuteeId: true }).extend({
+  tutorId: z.uuid(),
+  /** 5 is the morning half and 6 the afternoon. */
+  grade: z.union([z.literal(5), z.literal(6)]),
+});
+export type MarkTutor = z.infer<typeof markTutorSchema>;
+
 /** What DEE and ERDA need to run the current session. */
 export const boardSchema = z.object({
   /** Null before the first session is made. */
@@ -34,9 +42,34 @@ export const boardSchema = z.object({
       conflict: z.object({ firstBy: z.string(), secondBy: z.string() }).nullable(),
     }),
   ),
+  /** Everyone in the version, because deputies and pools can tutor too. */
+  tutors: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      /** The grades they have tutees in this session. */
+      assigned: z.array(z.number()),
+      marks: z.array(z.object({ grade: z.number(), status: presence, version: z.number() })),
+    }),
+  ),
 });
 export type Board = z.infer<typeof boardSchema>;
 export type BoardTutee = Board['tutees'][number];
+export type BoardTutor = Board['tutors'][number];
+
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+
+/** People whose name has the text, ignoring accents. Names with a word that starts with it come first. */
+export function searchNames<T extends { name: string }>(people: readonly T[], text: string): T[] {
+  const wanted = plain(text);
+  if (!wanted) return [];
+  const rank = (name: string) => (name.startsWith(wanted) ? 0 : name.includes(` ${wanted}`) ? 1 : 2);
+  return people
+    .map((person) => ({ person, name: plain(person.name) }))
+    .filter(({ name }) => name.includes(wanted))
+    .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+    .map(({ person }) => person);
+}
 
 /** Where a tutee sits in Slot 1: cohort A starts with Math and cohort B with English. */
 export function firstGroup({ math, english }: Pick<BoardTutee, 'math' | 'english'>): { subject: Subject; group: number } | null {

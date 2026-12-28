@@ -49,7 +49,7 @@ export function Problems({ entries }: { entries: OutboxEntry[] }) {
   if (problems.length === 0) return null;
 
   function remove(entry: OutboxEntry) {
-    if (entry.status === 'held' || window.confirm(`Delete your unsent ${isMark(entry) ? 'attendance' : 'report'} for ${entry.tuteeName}? This can't be undone.`)) {
+    if (isMark(entry) || entry.status === 'held' || window.confirm(`Delete your unsent report for ${entry.tuteeName}? This can't be undone.`)) {
       void store.outbox.delete(entry.seq);
     }
   }
@@ -70,7 +70,7 @@ export function Problems({ entries }: { entries: OutboxEntry[] }) {
                 </Link>
               )}
               <button type="button" className="plain" onClick={() => remove(e)}>
-                {e.status === 'held' ? 'Got it' : 'Delete'}
+                {isMark(e) || e.status === 'held' ? 'Got it' : 'Delete'}
               </button>
             </div>
           </li>

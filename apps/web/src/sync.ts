@@ -2,14 +2,14 @@ import { SYNC_BATCH, syncResponseSchema, type Presence, type SyncOutcome, type S
 import { useSyncExternalStore } from 'react';
 import { ApiError, post } from './api';
 import { updateSavedBoard, updateSavedForm } from './cache';
-import { baseOf, entryKey, isMark, moveDraft, store, type OutboxEntry, type Store } from './store';
+import { baseOf, entryKey, isMark, moveDraft, store, type MarkEntry, type OutboxEntry, type Store } from './store';
 
 const WAITS = [5, 15, 60, 300]; // seconds before trying again
 
 export interface SyncState {
   /** The last try didn't get through. */
   stuck: boolean;
-  /** Goes up each time something is saved, so lists know to load again. */
+  /** Goes up when something is saved or turns out to be old, so lists know to load again. */
   saves: number;
   /** What was saved since the app opened. */
   saved: ReadonlySet<string>;
@@ -36,7 +36,9 @@ const sendToServer: Send = (versionId, entries) => {
     sentAt: new Date().toISOString(),
     entries: entries.map((e) =>
       isMark(e)
-        ? { mutationId: e.mutationId, kind: 'attendance', mark: e.mark }
+        ? e.kind === 'attendance'
+          ? { mutationId: e.mutationId, kind: e.kind, mark: e.mark }
+          : { mutationId: e.mutationId, kind: e.kind, mark: e.mark }
         : { mutationId: e.mutationId, kind: 'report', report: e.report },
     ),
   };
@@ -97,7 +99,7 @@ export function createSync(db: Store, send: Send) {
       if (!later) return;
       // The change behind it now starts from what was saved, or takes its place if nothing was.
       if (isMark(later) || isMark(entry)) {
-        if (isMark(later) && outcome.status === 'saved') await db.outbox.put({ ...later, mark: { ...later.mark, baseVersion: outcome.version } });
+        if (isMark(later) && outcome.status === 'saved') await db.outbox.put({ ...later, mark: { ...later.mark, baseVersion: outcome.version } } as MarkEntry);
         return;
       }
       const report =
@@ -144,7 +146,9 @@ export function createSync(db: Store, send: Send) {
       // Before the entries go, so a list never shows a saved report as due.
       if (didSave) update({ saved, versions, marks });
       for (const entry of batch) await finish(entry, outcomes.get(entry.mutationId) ?? { status: 'failed', error: '' });
-      if (didSave) update({ saves: state.saves + 1 });
+      // An attendance mark that wasn't saved means the list on screen is old.
+      const isOld = batch.some((e) => isMark(e) && outcomes.get(e.mutationId)?.status === 'conflict');
+      if (didSave || isOld) update({ saves: state.saves + 1 });
     }
     if (skip.size > 0) throw new Error('Some work was not accepted yet.');
   }

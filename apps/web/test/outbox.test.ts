@@ -192,7 +192,7 @@ it('replaces a waiting mark, and builds a later one on what was saved', async ()
   const mark = (status: 'present' | 'absent') =>
     submitMarks(
       { account: ME, versionId: 1 },
-      [{ name: 'Tutee 1', mark: { sessionId: 7, tuteeId: 'tutee-1', status, baseVersion: 0, markedAt: '2027-01-16T01:00:00.000Z' } }],
+      [{ name: 'Tutee 1', kind: 'attendance', mark: { sessionId: 7, tuteeId: 'tutee-1', status, baseVersion: 0, markedAt: '2027-01-16T01:00:00.000Z' } }],
       db,
     );
   await mark('present');
@@ -210,4 +210,22 @@ it('replaces a waiting mark, and builds a later one on what was saved', async ()
   const last = server.batches.at(-1)![0]!;
   expect(isMark(last) && last.mark).toMatchObject({ status: 'present', baseVersion: 1 });
   expect(sync.getState().marks.get(entryKey(last))).toEqual({ status: 'present', version: 2 });
+});
+
+it("keeps a tutor's two halves apart", async () => {
+  const mark = (grade: 5 | 6, status: 'present' | 'absent') =>
+    submitMarks(
+      { account: ME, versionId: 1 },
+      [{ name: 'Tutor 1', kind: 'tutorAttendance', mark: { sessionId: 7, tutorId: 'tutor-1', grade, status, baseVersion: 0, markedAt: '2027-01-16T01:00:00.000Z' } }],
+      db,
+    );
+  await mark(5, 'present');
+  await mark(6, 'present');
+  await mark(6, 'absent');
+  expect(await waiting()).toHaveLength(2);
+  await sync.syncNow(ME);
+  expect(await waiting()).toEqual([]);
+  const { marks } = sync.getState();
+  expect(marks.get('7 tutor-1 attendance 5')?.status).toBe('present');
+  expect(marks.get('7 tutor-1 attendance 6')?.status).toBe('absent');
 });

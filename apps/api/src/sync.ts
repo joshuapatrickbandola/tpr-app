@@ -1,6 +1,7 @@
 import {
   can,
   markTuteeSchema,
+  markTutorSchema,
   saveReportSchema,
   syncOutcomeSchema,
   type Division,
@@ -10,7 +11,7 @@ import {
   type SyncResponse,
   type VersionStatus,
 } from '@tpr/shared';
-import { markTutee } from './attendance';
+import { markTutee, markTutor } from './attendance';
 import { select, type Database } from './database';
 import { listOptions, saveReport } from './reports';
 import { listSessions } from './sessions';
@@ -82,14 +83,17 @@ export async function sync(
 
   const shared = { ...place, sentAt, receivedAt, accessEndedAt, sessions, current, optionsFor };
   async function apply(mutationId: string, entry: Record<string, unknown>): Promise<SyncOutcome> {
-    if (entry.kind === 'attendance') {
-      const mark = markTuteeSchema.safeParse(entry.mark);
-      if (!mark.success) return NOT_VALID;
-      const markedAt = new Date(mark.data.markedAt).getTime() + receivedAt.getTime() - sentAt.getTime();
+    if (entry.kind === 'attendance' || entry.kind === 'tutorAttendance') {
+      const tutee = entry.kind === 'attendance' ? markTuteeSchema.safeParse(entry.mark).data : undefined;
+      const tutor = entry.kind === 'tutorAttendance' ? markTutorSchema.safeParse(entry.mark).data : undefined;
+      const mark = tutee ?? tutor;
+      if (!mark) return NOT_VALID;
+      const markedAt = new Date(mark.markedAt).getTime() + receivedAt.getTime() - sentAt.getTime();
       // Whether they may was true or false when they tapped, so a version closing later doesn't matter.
       const allowed = division !== null && can({ as: division, staffKind: null, readOnly: false }, 'takeAttendance');
       if (!allowed || (accessEndedAt && markedAt > accessEndedAt.getTime())) return NO_ATTENDANCE;
-      return markTutee(db, { ...shared, mutationId }, mark.data);
+      const context = { ...shared, mutationId };
+      return tutor ? markTutor(db, context, tutor) : markTutee(db, context, tutee!);
     }
     const report = saveReportSchema.safeParse(entry.report);
     if (entry.kind !== 'report' || !report.success) return NOT_VALID;

@@ -1,4 +1,4 @@
-import { emptyDraft, type MarkTutee, type ReportDraft, type SaveReport, type Subject } from '@tpr/shared';
+import { emptyDraft, type MarkTutee, type MarkTutor, type ReportDraft, type SaveReport, type Subject } from '@tpr/shared';
 import { Dexie, type Table } from 'dexie';
 
 /** One report on this device. The account and version keep people and terms apart. */
@@ -23,6 +23,7 @@ export interface StoredDraft {
 interface Unsent {
   seq: number;
   mutationId: string;
+  /** Who the work is about. For tutor attendance, the tutor. */
   tuteeName: string;
   /** Only "waiting" entries get sent. The others need the person to look at them. */
   status: 'waiting' | 'held' | 'conflict' | 'refused';
@@ -32,10 +33,11 @@ interface Unsent {
 }
 
 export type ReportEntry = Unsent & Place & { kind?: 'report'; report: SaveReport }; // the first ones had no kind
-export type MarkEntry = Unsent & Pick<Place, 'account' | 'versionId'> & { kind: 'attendance'; mark: MarkTutee };
+type Marked = { kind: 'attendance'; mark: MarkTutee } | { kind: 'tutorAttendance'; mark: MarkTutor };
+export type MarkEntry = Unsent & Pick<Place, 'account' | 'versionId'> & Marked;
 export type OutboxEntry = ReportEntry | MarkEntry;
 
-export const isMark = (entry: OutboxEntry): entry is MarkEntry => entry.kind === 'attendance';
+export const isMark = (entry: OutboxEntry): entry is MarkEntry => 'mark' in entry;
 export const isReport = (entry: OutboxEntry): entry is ReportEntry => !isMark(entry);
 
 /** What the server last answered, for opening the app with no internet. */
@@ -68,13 +70,17 @@ export function placeKey(p: Omit<Place, 'account' | 'versionId'>): string {
   return `${p.sessionId} ${p.tuteeId} ${p.subject}`;
 }
 
-export function markKey(sessionId: number, tuteeId: string): string {
-  return `${sessionId} ${tuteeId} attendance`;
+/** `grade` is for tutors, who are marked once per half. */
+export function markKey(sessionId: number, personId: string, grade?: number): string {
+  return `${sessionId} ${personId} attendance${grade ? ` ${grade}` : ''}`;
 }
+
+const keyOfMark = (m: Marked) =>
+  m.kind === 'attendance' ? markKey(m.mark.sessionId, m.mark.tuteeId) : markKey(m.mark.sessionId, m.mark.tutorId, m.mark.grade);
 
 /** Names what an entry changes. Two entries with the same key change the same thing. */
 export function entryKey(entry: OutboxEntry): string {
-  return isMark(entry) ? markKey(entry.mark.sessionId, entry.mark.tuteeId) : placeKey(entry);
+  return isMark(entry) ? keyOfMark(entry) : placeKey(entry);
 }
 
 export function baseOf(entry: OutboxEntry): number {
@@ -148,22 +154,21 @@ export async function submitReport(place: Place, tuteeName: string, report: Save
 /** Puts marks in the outbox, all or none. A newer mark replaces an older one the server can't have yet. */
 export async function submitMarks(
   place: Pick<Place, 'account' | 'versionId'>,
-  marks: { name: string; mark: MarkTutee }[],
+  marks: ({ name: string } & Marked)[],
   db = store,
 ): Promise<void> {
   await db.transaction('rw', db.outbox, async () => {
-    const keys = new Set(marks.map(({ mark }) => markKey(mark.sessionId, mark.tuteeId)));
+    const keys = new Set(marks.map(keyOfMark));
     const old = (await db.outbox.where('account').equals(place.account).toArray()).filter(
       (e) => e.versionId === place.versionId && keys.has(entryKey(e)) && !(e.status === 'waiting' && e.sent),
     );
     await db.outbox.bulkDelete(old.map((e) => e.seq));
     await db.outbox.bulkAdd(
-      marks.map(({ name, mark }) => ({
+      marks.map(({ name, ...marked }) => ({
         ...place,
-        kind: 'attendance' as const,
+        ...marked,
         mutationId: crypto.randomUUID(),
         tuteeName: name,
-        mark,
         status: 'waiting' as const,
         error: '',
         sent: false,

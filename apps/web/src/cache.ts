@@ -136,10 +136,20 @@ export function boardPath(versionId: number): string {
 }
 
 /** Puts a mark that was just saved into the saved attendance list. */
-export async function updateSavedBoard({ account, versionId, mark }: MarkEntry, version: number, db: Store): Promise<void> {
+export async function updateSavedBoard(entry: MarkEntry, version: number, db: Store): Promise<void> {
+  const { account, versionId } = entry;
   const row = await db.cache.get(keyOf({ account, versionId, path: boardPath(versionId) }));
   const board = row?.data as Board | undefined;
-  if (!row || board?.session?.id !== mark.sessionId) return;
+  if (!row || board?.session?.id !== entry.mark.sessionId) return;
+  if (entry.kind === 'tutorAttendance') {
+    const { tutorId, grade, status } = entry.mark;
+    const tutors = (board.tutors ?? []).map((t) => {
+      const isNewer = t.id === tutorId && version > (t.marks.find((m) => m.grade === grade)?.version ?? 0);
+      return isNewer ? { ...t, marks: [...t.marks.filter((m) => m.grade !== grade), { grade, status, version }] } : t;
+    });
+    return void (await db.cache.put({ ...row, data: { ...board, tutors } }));
+  }
+  const { mark } = entry;
   const tutees = board.tutees.map((t) =>
     t.id === mark.tuteeId && version > t.version ? { ...t, status: mark.status, version, conflict: null } : t,
   );

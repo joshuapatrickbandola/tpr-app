@@ -1,13 +1,13 @@
-import type { Board, BoardTutee, MarkTutee, Presence, SyncOutcome } from '@tpr/shared';
+import type { Board, BoardTutee, BoardTutor, MarkTutee, MarkTutor, Presence, SyncOutcome } from '@tpr/shared';
 import { select, type Database } from './database';
 import { findReachable, listSessions, type Session } from './sessions';
 
 type Row = Omit<BoardTutee, 'conflict'> & { hasConflict: boolean; firstBy: string | null; secondBy: string | null };
 
-/** Everyone in the version, with their groups and attendance for the current session. */
+/** Every tutee and tutor in the version, with their attendance for the current session. */
 export async function getBoard(db: Database, versionId: number): Promise<Board> {
   const { current } = await listSessions(db, versionId, new Date());
-  const rows = await select<Row>(
+  const tuteeRows = select<Row>(
     db,
     `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade, g.math, g.english,
             a.status, coalesce(a.version, 0) AS version, a.conflict_status IS NOT NULL AS "hasConflict",
@@ -26,7 +26,21 @@ export async function getBoard(db: Database, versionId: number): Promise<Board> 
      ORDER BY e.grade, t.last_name, t.first_name`,
     [versionId, current?.id ?? null, current?.roundId ?? null],
   );
+  const tutorRows = select<BoardTutor>(
+    db,
+    `SELECT u.id, u.full_name AS name,
+            coalesce((SELECT json_agg(DISTINCT g.grade) FROM assignments a JOIN groups g ON g.id = a.group_id
+                      WHERE a.session_id = $2 AND a.tutor_id = u.id), '[]') AS assigned,
+            coalesce((SELECT json_agg(json_build_object('grade', ta.grade, 'status', ta.status, 'version', ta.version))
+                      FROM tutor_attendance ta WHERE ta.session_id = $2 AND ta.tutor_id = u.id), '[]') AS marks
+     FROM version_members m JOIN users u ON u.id = m.user_id
+     WHERE m.version_id = $1 AND m.removed_at IS NULL
+     ORDER BY u.full_name`,
+    [versionId, current?.id ?? null],
+  );
+  const [rows, tutors] = await Promise.all([tuteeRows, tutorRows]);
   return {
+    tutors,
     session: current && { id: current.id, number: current.number, heldOn: current.heldOn },
     tutees: rows.map(({ hasConflict, firstBy, secondBy, ...tutee }) => ({
       ...tutee,
@@ -34,6 +48,8 @@ export async function getBoard(db: Database, versionId: number): Promise<Board> 
     })),
   };
 }
+
+const WRONG_SESSION = 'This session is not in your version.';
 
 interface MarkContext {
   versionId: number;
@@ -48,7 +64,7 @@ interface MarkContext {
  * A different answer from someone who hadn't seen it is kept beside the first one, for someone to settle.
  */
 export async function markTutee(db: Database, context: MarkContext, mark: MarkTutee): Promise<SyncOutcome> {
-  if (!findReachable(context, mark.sessionId)) return { status: 'refused', error: 'This session is not in your version.' };
+  if (!findReachable(context, mark.sessionId)) return { status: 'refused', error: WRONG_SESSION };
   // "sees": they saw this answer, or they are only changing their own.
   const sees = '(a.version = $5 OR (a.marked_by = excluded.marked_by AND a.conflict_status IS NULL))';
   const differs = 'a.status <> excluded.status';
@@ -77,4 +93,41 @@ export async function markTutee(db: Database, context: MarkContext, mark: MarkTu
     [mark.sessionId, mark.tuteeId, mark.status satisfies Presence, context.userId, mark.baseVersion, context.versionId, context.mutationId],
   );
   return saved ? { status: 'saved', version: saved.version } : { status: 'refused', error: 'This tutee is not in your version.' };
+}
+
+/**
+ * Saves one tutor's mark for one half. A different answer from someone who hadn't seen the newest one
+ * isn't saved. They get told, and can mark again.
+ */
+export async function markTutor(db: Database, context: MarkContext, mark: MarkTutor): Promise<SyncOutcome> {
+  if (!findReachable(context, mark.sessionId)) return { status: 'refused', error: WRONG_SESSION };
+  const [saved] = await select<{ version: number }>(
+    db,
+    `WITH saved AS (
+       INSERT INTO tutor_attendance AS a (session_id, tutor_id, grade, status, marked_by)
+       SELECT $1, m.user_id, $8::smallint, $3::presence, $4::uuid FROM version_members m
+       WHERE m.version_id = $6 AND m.user_id = $2::uuid AND m.removed_at IS NULL
+       ON CONFLICT (session_id, tutor_id, grade) DO UPDATE SET
+         status = excluded.status,
+         marked_by = CASE WHEN a.status = excluded.status THEN a.marked_by ELSE excluded.marked_by END,
+         version = a.version + (a.status <> excluded.status)::int,
+         updated_at = now()
+       WHERE a.version = $5 OR a.marked_by = excluded.marked_by OR a.status = excluded.status
+       RETURNING version
+     ), logged AS (
+       INSERT INTO mutations (id, user_id, kind, result)
+       SELECT $7::uuid, $4::uuid, 'tutorAttendance', jsonb_build_object('status', 'saved', 'version', version) FROM saved
+     )
+     SELECT version FROM saved`,
+    [mark.sessionId, mark.tutorId, mark.status, context.userId, mark.baseVersion, context.versionId, context.mutationId, mark.grade],
+  );
+  if (saved) return { status: 'saved', version: saved.version };
+  const [member] = await select(
+    db,
+    'SELECT 1 FROM version_members WHERE version_id = $1 AND user_id = $2 AND removed_at IS NULL',
+    [context.versionId, mark.tutorId],
+  );
+  if (!member) return { status: 'refused', error: 'This tutor is not in your version.' };
+  const other = mark.status === 'present' ? 'absent' : 'present';
+  return { status: 'conflict', error: `Someone else already marked them ${other}, so that stays. If it's wrong, mark them again.` };
 }

@@ -7,6 +7,7 @@ import { Count, Loading, Screen } from './Screen';
 import { entryKey, isMark, markKey, submitMarks } from './store';
 import { newestOwn, sync, useSync } from './sync';
 import { Initials } from './Tutees';
+import { TutorMarks, type TutorMark } from './TutorMarks';
 import { useLoad } from './useLoad';
 
 const EVERY = 30_000; // others are marking at the same time
@@ -29,7 +30,8 @@ interface Mark {
 export function Attendance({ account, versionId }: { account: string; versionId: number }) {
   const state = useSync();
   const [tick, setTick] = useState(0);
-  const [grade, setGrade] = useState(() => (new Date(Date.now() + 8 * 3_600_000).getUTCHours() < 12 ? 5 : 6)); // Manila time
+  const [tab, setTab] = useState<'tutees' | 'tutors'>('tutees');
+  const [grade, setGrade] = useState<5 | 6>(() => (new Date(Date.now() + 8 * 3_600_000).getUTCHours() < 12 ? 5 : 6)); // Manila time
   const outbox = useOutbox(account).filter(isMark).filter((e) => e.versionId === versionId);
   const { data, error, retry } = useLoad(boardPath(versionId), boardSchema, false, {
     refresh: state.saves + tick,
@@ -57,33 +59,54 @@ export function Attendance({ account, versionId }: { account: string; versionId:
   }
 
   const pending = new Map(outbox.filter((e) => e.status === 'waiting').map((e) => [entryKey(e), e.mark.status]));
+  /** Puts this device's own taps over what the list says. */
+  function latest(key: string, status: Presence | null, version: number) {
+    const recent = state.marks.get(key); // saved a moment ago, so the list may not have it yet
+    const isNewer = recent !== undefined && recent.version > version;
+    return {
+      isNewer,
+      status: pending.get(key) ?? (isNewer ? recent.status : status),
+      version: newestOwn(state, key, version),
+      waiting: pending.has(key),
+    };
+  }
+
   const marks = data.tutees
     .filter((t) => t.grade === grade)
     .map((tutee): Mark => {
       const key = markKey(session.id, tutee.id);
-      const recent = state.marks.get(key); // saved a moment ago, so the list may not have it yet
-      const saved = recent && recent.version > tutee.version ? recent.status : tutee.status;
-      return {
-        tutee: recent && recent.version > tutee.version ? { ...tutee, conflict: null } : tutee,
-        status: pending.get(key) ?? saved,
-        version: newestOwn(state, key, tutee.version),
-        waiting: pending.has(key),
-      };
+      const { isNewer, ...now } = latest(key, tutee.status, tutee.version);
+      return { tutee: isNewer ? { ...tutee, conflict: null } : tutee, ...now };
     });
+  const tutors = data.tutors.map((tutor): TutorMark => {
+    const mark = tutor.marks.find((m) => m.grade === grade);
+    const { isNewer: _, ...now } = latest(markKey(session.id, tutor.id, grade), mark?.status ?? null, mark?.version ?? 0);
+    return { id: tutor.id, name: tutor.name, assigned: tutor.assigned.includes(grade), ...now };
+  });
+  const missing = tutors.filter((t) => t.assigned && t.status !== 'present').length;
   const unmarked = marks.filter((m) => m.status === null);
 
-  function save(changes: Mark[], status: Presence) {
-    const markedAt = new Date().toISOString();
-    void submitMarks(
-      { account, versionId },
-      changes.map(({ tutee, version }) => ({
-        name: `${tutee.lastName}, ${tutee.firstName}`,
-        mark: { sessionId: session!.id, tuteeId: tutee.id, status, baseVersion: version, markedAt },
-      })),
-    ).then(
+  function send(items: Parameters<typeof submitMarks>[1]) {
+    void submitMarks({ account, versionId }, items).then(
       () => sync.syncNow(account),
       () => window.alert("This device couldn't save that. Free up some storage, then try again."),
     );
+  }
+
+  function save(changes: Mark[], status: Presence) {
+    const markedAt = new Date().toISOString();
+    send(
+      changes.map(({ tutee, version }) => ({
+        name: `${tutee.lastName}, ${tutee.firstName}`,
+        kind: 'attendance',
+        mark: { sessionId: session!.id, tuteeId: tutee.id, status, baseVersion: version, markedAt },
+      })),
+    );
+  }
+
+  function saveTutor({ id, name, version }: TutorMark, status: Presence) {
+    const mark = { sessionId: session!.id, tutorId: id, grade, status, baseVersion: version, markedAt: new Date().toISOString() };
+    send([{ name, kind: 'tutorAttendance', mark }]);
   }
 
   const groups = FIRST_GROUPS.map((place) => ({
@@ -101,46 +124,68 @@ export function Attendance({ account, versionId }: { account: string; versionId:
       sub={`Session ${session.number}, works offline`}
       top={
         <div className="counts">
-          <Count n={marks.filter((m) => m.status === 'absent').length} label="absent" tone="red" />
-          <Count n={unmarked.length} label="not marked" tone="yellow" />
+          {tab === 'tutors' ? (
+            <Count n={missing} label="assigned, not here" tone="red" />
+          ) : (
+            <>
+              <Count n={marks.filter((m) => m.status === 'absent').length} label="absent" tone="red" />
+              <Count n={unmarked.length} label="not marked" tone="yellow" />
+            </>
+          )}
         </div>
       }
     >
       <div className="seg" role="group" aria-label="Grade">
-        {[5, 6].map((g) => (
+        {([5, 6] as const).map((g) => (
           <button key={g} type="button" aria-pressed={grade === g} onClick={() => setGrade(g)}>
             Grade {g}, {g === 5 ? 'morning' : 'afternoon'}
           </button>
         ))}
       </div>
-      <Problems entries={outbox} />
-      <p className="mute">Grouped by where they sit in Slot 1. Marking once covers both slots.</p>
-      {unmarked.length > 0 && (
-        <button type="button" className="alt" onClick={() => save(unmarked, 'present')}>
-          Mark {unmarked.length === marks.length ? `all ${marks.length}` : `the other ${unmarked.length}`} present
+      <div className="seg" role="group" aria-label="Who to mark">
+        <button type="button" aria-pressed={tab === 'tutees'} onClick={() => setTab('tutees')}>
+          Tutees
         </button>
-      )}
-      <div className="tables">
-        {groups
-          .filter((g) => g.marks.length > 0)
-          .map((g) => (
-            <section key={g.name}>
-              <h2 className="group">
-                {g.name}
-                <span>
-                  {g.marks.filter((m) => m.status === 'present').length} of {g.marks.length} present
-                </span>
-              </h2>
-              <ul className="list">
-                {g.marks.map((m) => (
-                  <Row key={m.tutee.id} mark={m} onMark={(status) => save([m], status)} />
-                ))}
-              </ul>
-            </section>
-          ))}
+        <button type="button" aria-pressed={tab === 'tutors'} onClick={() => setTab('tutors')}>
+          Tutors
+        </button>
       </div>
+      <Problems entries={outbox} />
+      {tab === 'tutors' ? <TutorMarks key={grade} tutors={tutors} onMark={saveTutor} /> : tuteeMarks()}
     </Screen>
   );
+
+  function tuteeMarks() {
+    return (
+      <>
+        <p className="mute">Grouped by where they sit in Slot 1. Marking once covers both slots.</p>
+        {unmarked.length > 0 && (
+          <button type="button" className="alt" onClick={() => save(unmarked, 'present')}>
+            Mark {unmarked.length === marks.length ? `all ${marks.length}` : `the other ${unmarked.length}`} present
+          </button>
+        )}
+        <div className="tables">
+          {groups
+            .filter((g) => g.marks.length > 0)
+            .map((g) => (
+              <section key={g.name}>
+                <h2 className="group">
+                  {g.name}
+                  <span>
+                    {g.marks.filter((m) => m.status === 'present').length} of {g.marks.length} present
+                  </span>
+                </h2>
+                <ul className="list">
+                  {g.marks.map((m) => (
+                    <Row key={m.tutee.id} mark={m} onMark={(status) => save([m], status)} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+        </div>
+      </>
+    );
+  }
 }
 
 function Row({ mark: { tutee, status, waiting }, onMark }: { mark: Mark; onMark: (status: Presence) => void }) {
