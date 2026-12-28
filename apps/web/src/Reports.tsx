@@ -1,6 +1,9 @@
-import { bootstrapSchema, hasStarted, type Bootstrap } from '@tpr/shared';
+import { bootstrapSchema, hasStarted, reportFormSchema, reportStatus, type Bootstrap } from '@tpr/shared';
+import { useEffect } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
+import { get } from './api';
 import arrow from './assets/dropdown-arrow.svg';
+import { prepareSession, sessionPath, timesOf } from './cache';
 import { groupCode, longDate, SENT, SUBJECTS, TIERS } from './labels';
 import { Problems, useOutbox } from './Outbox';
 import { Loading, Screen } from './Screen';
@@ -14,7 +17,7 @@ type Report = Bootstrap['reports'][number];
 type Sent = { sessionId: number; tuteeId: string; subject: 'math' | 'english'; firstName: string };
 
 function deadlineNote(session: Session, now: Date): string {
-  const times = { heldOn: session.heldOn, dueAt: new Date(session.dueAt), extendedUntil: new Date(session.extendedUntil) };
+  const times = timesOf(session);
   if (!hasStarted(times, now)) return `This session is on ${longDate(session.heldOn, false)}. Its reports open that day.`;
   if (now <= times.dueAt) return 'Submit tonight to be on time. The extension ends Monday.';
   if (now <= times.extendedUntil) return 'You are in the extension. It ends Monday at 11:59 PM.';
@@ -29,8 +32,15 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
   const outbox = useOutbox(account).filter((e) => e.versionId === versionId);
   const local = new Set(outbox.filter((e) => e.status === 'waiting').map(placeKey));
   const asked = params.get('session');
-  const path = `/v/${versionId}/bootstrap${asked ? `?session=${encodeURIComponent(asked)}` : ''}`;
-  const { data, error, retry } = useLoad(path, bootstrapSchema, tutorView, saves);
+  const { data, saved: isCopy, error, retry } = useLoad(sessionPath(versionId, asked ?? undefined), bootstrapSchema, tutorView, {
+    refresh: saves,
+    offline: { account, versionId },
+  });
+  useEffect(() => {
+    if (data && !isCopy) {
+      void prepareSession({ account, versionId }, data, (path) => get(path, reportFormSchema, tutorView));
+    }
+  }, [data, isCopy, account, versionId, tutorView]);
 
   const sent = state?.sent;
   const isWaiting = sent && local.has(placeKey(sent));
@@ -73,9 +83,14 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
 
   const keyOf = (r: Report) => placeKey({ ...r, sessionId: session.id });
   const isIn = (r: Report) => SENT[r.status] !== undefined || local.has(keyOf(r)) || saved.has(keyOf(r));
-  const waiting = data.reports.filter((r) => !isIn(r) && r.status !== 'not_due');
-  const submitted = data.reports.filter(isIn);
-  const notDue = data.reports.filter((r) => !isIn(r) && r.status === 'not_due');
+  const now = new Date();
+  // A saved list can be days old, and what is due depends on today.
+  const reports = !isCopy ? data.reports : data.reports.map((r) =>
+    SENT[r.status] ? r : { ...r, status: reportStatus(timesOf(session), { isDue: r.status !== 'not_due', submittedAt: null }, now) },
+  );
+  const waiting = reports.filter((r) => !isIn(r) && r.status !== 'not_due');
+  const submitted = reports.filter(isIn);
+  const notDue = reports.filter((r) => !isIn(r) && r.status === 'not_due');
   const count = waiting.filter((r) => r.status !== 'upcoming').length;
   const missing = waiting.some((r) => r.status === 'missing');
 
@@ -105,7 +120,7 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
             <Count n={count} label={`tutee ${plural(count)} ${missing ? 'missing' : 'due'}`} tone="red" />
             <Count n={data.moduleReportsDue} label={`module ${plural(data.moduleReportsDue)} due`} tone="yellow" />
           </div>
-          {waiting.length > 0 && <p className="note">{deadlineNote(session, new Date())}</p>}
+          {waiting.length > 0 && <p className="note">{deadlineNote(session, now)}</p>}
         </>
       }
     >

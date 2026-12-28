@@ -6,6 +6,15 @@ import { BrowserRouter } from 'react-router';
 import { App } from './App';
 import './style.css';
 
+if ('serviceWorker' in navigator) {
+  if (import.meta.env.PROD) {
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined); // the app still works online without it
+  } else {
+    // "npm run preview" uses the same address, and its saved copy would hide changes here.
+    void navigator.serviceWorker.getRegistrations().then((all) => all.forEach((r) => void r.unregister()));
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <BrowserRouter>
     <App />

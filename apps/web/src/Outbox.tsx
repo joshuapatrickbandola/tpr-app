@@ -1,5 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
+import { connection } from './api';
 import { SUBJECTS } from './labels';
 import { store, type OutboxEntry } from './store';
 import { sync, useSync } from './sync';
@@ -9,14 +11,22 @@ export function useOutbox(account: string): OutboxEntry[] {
   return useLiveQuery(() => store.outbox.where('account').equals(account).sortBy('seq'), [account]) ?? [];
 }
 
-/** Always visible while work is waiting. */
+/** Always visible while work is waiting, or without internet. */
 export function WaitingBar({ account }: { account: string }) {
   const count = useOutbox(account).filter((e) => e.status === 'waiting').length;
   const { stuck } = useSync();
-  if (count === 0) return null;
+  const offline = useSyncExternalStore(connection.subscribe, connection.isOffline);
+  if (count === 0) {
+    return offline ? (
+      <div className="waiting" role="status">
+        Offline. Your work saves on this device.
+      </div>
+    ) : null;
+  }
   return (
     <div className="waiting" role="status">
       <span>
+        {offline && 'Offline. '}
         {count} {count === 1 ? 'report' : 'reports'} waiting to send.
         {stuck && ` Saved on this device. Don't clear your browser data before ${count === 1 ? 'it sends' : 'they send'}.`}
       </span>

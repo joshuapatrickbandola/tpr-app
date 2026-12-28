@@ -12,6 +12,23 @@ export class ApiError extends Error {
   }
 }
 
+let offline = false;
+const listeners = new Set<() => void>();
+
+/** Whether the last request got through. Browsers can't tell for sure, so only a real request decides. */
+export const connection = {
+  isOffline: () => offline,
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  },
+};
+function setOffline(value: boolean) {
+  if (offline === value) return;
+  offline = value;
+  listeners.forEach((listener) => listener());
+}
+
 async function request(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
   let res: Response;
   try {
@@ -24,8 +41,10 @@ async function request(path: string, body?: unknown, headers: Record<string, str
       body: JSON.stringify(body),
     });
   } catch {
+    setOffline(true);
     throw new ApiError(OFFLINE);
   }
+  setOffline(false);
   if (res.ok) return res;
   const problem = apiErrorSchema.safeParse(await res.json().catch(() => null));
   throw new ApiError(problem.success ? problem.data.error : OFFLINE, res.status);

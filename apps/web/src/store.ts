@@ -32,15 +32,26 @@ export interface OutboxEntry extends Place {
   sent: boolean;
 }
 
+/** What the server last answered, for opening the app with no internet. */
+export interface CachedAnswer {
+  account: string;
+  versionId: number;
+  path: string;
+  data: unknown;
+  savedAt: number;
+}
+
 const PLACE = '[account+versionId+sessionId+tuteeId+subject]';
 
 export class Store extends Dexie {
   declare drafts: Table<Place & StoredDraft>;
   declare outbox: EntityTable<OutboxEntry, 'seq'>;
+  declare cache: Table<CachedAnswer>;
 
   constructor(name = 'tpr') {
     super(name);
     this.version(1).stores({ drafts: PLACE, outbox: `++seq, account, ${PLACE}` });
+    this.version(2).stores({ cache: '[account+versionId+path]' });
   }
 }
 export const store = new Store();
@@ -49,6 +60,11 @@ const keyOf = (p: Place) => [p.account, p.versionId, p.sessionId, p.tuteeId, p.s
 
 export function placeKey(p: Omit<Place, 'account' | 'versionId'>): string {
   return `${p.sessionId} ${p.tuteeId} ${p.subject}`;
+}
+
+/** The address of a report's form, in the app and on the server. */
+export function formPath(p: Omit<Place, 'account'>): string {
+  return `/v/${p.versionId}/reports/${p.sessionId}/${p.tuteeId}/${p.subject}`;
 }
 
 export function newDraft(): StoredDraft {

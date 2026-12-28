@@ -2,7 +2,8 @@ import { meSchema, type Me } from '@tpr/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router';
 import { Account } from './Account';
-import { ApiError, get, messageOf, send } from './api';
+import { ApiError, connection, messageOf, send } from './api';
+import { clearCopies, keepOnly, load as loadSaved, ME } from './cache';
 import { Join } from './Join';
 import { SignIn } from './SignIn';
 import { sync } from './sync';
@@ -15,15 +16,29 @@ export function App() {
 
   const load = useCallback(async () => {
     setError('');
-    try {
-      setMe(await get('/me', meSchema));
-    } catch (problem) {
-      if (problem instanceof ApiError && problem.status === 401) setMe(null);
-      else setError(messageOf(problem));
-    }
+    await loadSaved(ME, meSchema, false, (answer) => {
+      if ('data' in answer) {
+        setMe(answer.data);
+        if (!answer.saved) void keepOnly(answer.data.email, answer.data.versions.map((v) => v.id));
+      } else if (answer.error instanceof ApiError && answer.error.status === 401) {
+        void clearCopies();
+        setMe(null);
+      } else {
+        setError(messageOf(answer.error));
+      }
+    });
   }, []);
   const reload = useCallback(() => void load(), [load]);
   useEffect(reload, [reload]);
+  useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && connection.isOffline() && reload();
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  }, [reload]);
 
   const account = me?.email;
   useEffect(() => {
@@ -36,6 +51,7 @@ export function App() {
     setError('');
     try {
       await send('/auth/logout');
+      await clearCopies();
       setMe(null);
       void navigate('/', { replace: true });
     } catch (problem) {

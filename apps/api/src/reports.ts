@@ -138,7 +138,13 @@ export async function getReportForm(db: Database, access: Access, place: Place):
 
   const { tier, lesson, moduleTitle } = assigned;
   return {
-    session: { id: session.id, number: session.number, heldOn: session.heldOn },
+    session: {
+      id: session.id,
+      number: session.number,
+      heldOn: session.heldOn,
+      dueAt: session.dueAt.toISOString(),
+      extendedUntil: session.extendedUntil.toISOString(),
+    },
     tutee: {
       id: place.tuteeId,
       firstName: assigned.firstName,

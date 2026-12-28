@@ -4,7 +4,9 @@ import {
   PARTICIPATION,
   PLAN_HELPED,
   reportAnswersSchema,
+  reportEditing,
   reportFormSchema,
+  reportStatus,
   toggleOption,
   UNDERSTANDING,
   WORKSHEET,
@@ -18,11 +20,12 @@ import {
 } from '@tpr/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
+import { timesOf } from './cache';
 import { numbered, PickAny, PickOne } from './Choices';
 import { groupCode, lessonName, longDate, SUBJECTS, TIERS } from './labels';
 import { ReportDetail } from './ReportDetail';
 import { Loading, Screen } from './Screen';
-import { forget, newDraft, readLocal, submitReport, writeDraft, type Place, type StoredDraft } from './store';
+import { forget, newDraft, readLocal, submitReport, writeDraft, type OutboxEntry, type Place, type StoredDraft } from './store';
 import { sync } from './sync';
 import { useLoad } from './useLoad';
 
@@ -36,7 +39,10 @@ interface Props {
 export function ReportScreen({ account, versionId, tutorView }: Props) {
   const { sessionId, tuteeId, subject } = useParams();
   const path = `/v/${versionId}/reports/${sessionId}/${tuteeId}/${subject}`;
-  const { data: form, error, retry } = useLoad(path, reportFormSchema, tutorView);
+  const { data: form, saved, error, retry } = useLoad(path, reportFormSchema, tutorView, {
+    offline: { account, versionId },
+    keepFirst: true,
+  });
   const back = `/v/${versionId}/reports?session=${sessionId}`;
 
   if (!form) {
@@ -48,6 +54,8 @@ export function ReportScreen({ account, versionId, tutorView }: Props) {
   }
 
   const { tutee, session } = form;
+  // A saved form can be days old, so work out again whether it is open.
+  const editing = saved ? reportEditing(timesOf(session), form.report !== null, new Date()) : form.editing;
   const place = { account, versionId, sessionId: session.id, tuteeId: tutee.id, subject: form.subject };
   return (
     <Screen
@@ -71,14 +79,14 @@ export function ReportScreen({ account, versionId, tutorView }: Props) {
           <span>{tutee.healthNote}</span>
         </div>
       )}
-      {form.editing === 'closed' && form.report && (
+      {editing === 'closed' && form.report && (
         <>
           <ReportDetail report={form.report} picked={form.options.filter((o) => form.report?.optionIds.includes(o.id))} />
           <p className="mute">Editing closed on Monday.</p>
         </>
       )}
-      {form.editing === 'not_yet' && <p>You can send this report from {longDate(session.heldOn)}.</p>}
-      {form.editing === 'open' && form.lesson && (
+      {editing === 'not_yet' && <p>You can send this report from {longDate(session.heldOn)}.</p>}
+      {editing === 'open' && form.lesson && (
         <Form form={form} lesson={form.lesson} place={place} back={back} />
       )}
     </Screen>
@@ -87,8 +95,8 @@ export function ReportScreen({ account, versionId, tutorView }: Props) {
 
 interface Local {
   start: StoredDraft;
-  /** This device has a submitted report that isn't saved yet. */
-  unsaved: boolean;
+  /** A submitted report that isn't saved on the server yet. */
+  entry?: OutboxEntry;
   copyFrom: { tuteeId: string; firstName: string; subject: Subject; activityIds: number[] }[];
 }
 
@@ -105,7 +113,7 @@ async function loadLocal(form: ReportForm, place: Place): Promise<Local> {
   );
   return {
     start: draft ?? (entry ? draftOf(entry.report) : savedDraft(form)),
-    unsaved: entry !== undefined,
+    ...(entry && { entry }),
     copyFrom: others.filter((other) => other.activityIds.length > 0).slice(0, 3),
   };
 }
@@ -138,11 +146,25 @@ function Form(props: FormProps) {
   useEffect(() => {
     // Storage can be blocked. The form still works then, but can't keep anything.
     void loadLocal(form, place)
-      .catch(() => ({ start: savedDraft(form), unsaved: false, copyFrom: [] }))
+      .catch(() => ({ start: savedDraft(form), copyFrom: [] }))
       .then(setLocal);
     // `place` is rebuilt on every render but always means the same report as `form`.
   }, [form]);
-  return local ? <Answers {...props} local={local} /> : <p role="status">Loading.</p>;
+  if (!local) return <p role="status">Loading.</p>;
+
+  const times = timesOf(form.session);
+  const { entry } = local;
+  if (entry?.status === 'waiting' && new Date() > times.extendedUntil) {
+    const { report } = entry;
+    const status = reportStatus(times, { isDue: true, submittedAt: new Date(report.submittedAt) }, new Date());
+    return (
+      <>
+        <ReportDetail report={{ ...report, status }} picked={form.options.filter((o) => report.optionIds.includes(o.id))} />
+        <p className="mute">Editing closed on Monday. This report is waiting to send.</p>
+      </>
+    );
+  }
+  return <Answers {...props} local={local} />;
 }
 
 function Answers({ form, lesson, place, back, local }: FormProps & { local: Local }) {
@@ -331,7 +353,7 @@ function Answers({ form, lesson, place, back, local }: FormProps & { local: Loca
         {error}
       </p>
       <button type="button" disabled={busy} onClick={() => void submit()}>
-        {report || local.unsaved ? 'Save changes' : 'Submit report'}
+        {report || local.entry ? 'Save changes' : 'Submit report'}
       </button>
       <p className="mute">
         {kept

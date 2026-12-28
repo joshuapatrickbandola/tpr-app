@@ -1,6 +1,7 @@
 import { SYNC_BATCH, syncResponseSchema, type SyncOutcome, type SyncRequest, type SyncResponse } from '@tpr/shared';
 import { useSyncExternalStore } from 'react';
 import { ApiError, post } from './api';
+import { updateSavedForm } from './cache';
 import { placeKey, store, type OutboxEntry, type Store } from './store';
 
 const WAITS = [5, 15, 60, 300]; // seconds before trying again
@@ -62,11 +63,12 @@ export function createSync(db: Store, send: Send) {
   }
 
   function finish(entry: OutboxEntry, outcome: SyncOutcome): Promise<void> {
-    return db.transaction('rw', db.outbox, async () => {
+    return db.transaction('rw', db.outbox, db.cache, async () => {
       if (outcome.status === 'failed' || !(await db.outbox.get(entry.seq))) return;
       const later = (await db.outbox.where('account').equals(entry.account).toArray()).find(
         (e) => e.seq > entry.seq && e.versionId === entry.versionId && placeKey(e) === placeKey(entry),
       );
+      if (outcome.status === 'saved') await updateSavedForm(entry, outcome.version, db);
       if (outcome.status === 'saved' || later) await db.outbox.delete(entry.seq);
       else await db.outbox.update(entry.seq, { status: outcome.status, error: 'error' in outcome ? outcome.error : '' });
       if (!later) return;

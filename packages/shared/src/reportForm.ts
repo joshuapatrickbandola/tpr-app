@@ -75,7 +75,7 @@ export type Question = FormOption['question'];
 
 /** Everything the form shows. */
 export const reportFormSchema = z.object({
-  session: z.object({ id: z.number(), number: z.number(), heldOn: z.string() }),
+  session: z.object({ id: z.number(), number: z.number(), heldOn: z.string(), dueAt: z.string(), extendedUntil: z.string() }),
   tutee: z.object({
     id: z.string(),
     firstName: z.string(),
