@@ -1,8 +1,8 @@
 import { SYNC_BATCH, syncResponseSchema, type Presence, type SyncOutcome, type SyncRequest, type SyncResponse } from '@tpr/shared';
 import { useSyncExternalStore } from 'react';
 import { ApiError, post } from './api';
-import { updateSavedBoard, updateSavedForm } from './cache';
-import { baseOf, entryKey, isMark, moveDraft, store, type MarkEntry, type OutboxEntry, type Store } from './store';
+import { updateSavedBoard, updateSavedForm, updateSavedModules } from './cache';
+import { baseOf, entryKey, isFeedback, isMark, isReport, moveDraft, moveFeedbackDraft, store, type MarkEntry, type OutboxEntry, type Store } from './store';
 
 const WAITS = [5, 15, 60, 300]; // seconds before trying again
 
@@ -35,7 +35,9 @@ const sendToServer: Send = (versionId, entries) => {
     account: entries[0]!.account,
     sentAt: new Date().toISOString(),
     entries: entries.map((e) =>
-      isMark(e)
+      isFeedback(e)
+        ? { mutationId: e.mutationId, kind: e.kind, feedback: e.feedback }
+        : isMark(e)
         ? e.kind === 'attendance'
           ? { mutationId: e.mutationId, kind: e.kind, mark: e.mark }
           : { mutationId: e.mutationId, kind: e.kind, mark: e.mark }
@@ -82,13 +84,17 @@ export function createSync(db: Store, send: Send) {
   }
 
   function finish(entry: OutboxEntry, outcome: SyncOutcome): Promise<void> {
-    return db.transaction('rw', db.outbox, db.cache, db.drafts, async () => {
+    return db.transaction('rw', db.outbox, db.cache, db.drafts, db.feedbackDrafts, async () => {
       if (outcome.status === 'failed' || !(await db.outbox.get(entry.seq))) return;
       const later = (await db.outbox.where('account').equals(entry.account).toArray()).find(
         (e) => e.seq > entry.seq && e.versionId === entry.versionId && entryKey(e) === entryKey(entry),
       );
       if (outcome.status === 'saved') {
         if (isMark(entry)) await updateSavedBoard(entry, outcome.version, db);
+        else if (isFeedback(entry)) {
+          await updateSavedModules(entry, outcome.version, db);
+          await moveFeedbackDraft(entry, outcome.version, db);
+        }
         else {
           await updateSavedForm(entry, outcome.version, db);
           await moveDraft(entry, outcome.version, db);
@@ -98,7 +104,11 @@ export function createSync(db: Store, send: Send) {
       else await db.outbox.update(entry.seq, { status: outcome.status, error: 'error' in outcome ? outcome.error : '' });
       if (!later) return;
       // The change behind it now starts from what was saved, or takes its place if nothing was.
-      if (isMark(later) || isMark(entry)) {
+      if (isFeedback(later)) {
+        if (outcome.status === 'saved') await db.outbox.put({ ...later, feedback: { ...later.feedback, baseVersion: outcome.version } });
+        return;
+      }
+      if (!isReport(later) || !isReport(entry)) {
         if (isMark(later) && outcome.status === 'saved') await db.outbox.put({ ...later, mark: { ...later.mark, baseVersion: outcome.version } } as MarkEntry);
         return;
       }

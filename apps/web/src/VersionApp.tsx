@@ -5,6 +5,7 @@ import { Assessments, AssessmentScreen } from './Assessments';
 import { Assignments } from './Assignments';
 import { Attendance } from './Attendance';
 import { Groups } from './Groups';
+import { Modules, ModuleScreen } from './Modules';
 import { More } from './More';
 import { HeldReports, HeldReportScreen } from './HeldReports';
 import { WaitingBar } from './Outbox';
@@ -36,6 +37,7 @@ const ERDA_TABS = [
 const TUTOR_TABS = [
   { to: 'reports', label: 'Reports', icon: 'M5 3h12v18H5zM8 8h6M8 12h6M8 16h3' },
   TUTEES,
+  { to: 'modules', label: 'Modules', icon: 'M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3zM12 7v13' },
 ];
 
 /** The app inside one version. Staff can switch between their division and their own tutoring. */
@@ -84,6 +86,8 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
             element={<ReportScreen account={account} versionId={version.id} tutorView={tutorView} />}
           />
         )}
+        {asTutor && <Route path="modules" element={<Modules account={account} versionId={version.id} tutorView={tutorView} />} />}
+        {asTutor && <Route path="modules/:moduleId" element={<ModuleScreen account={account} versionId={version.id} tutorView={tutorView} />} />}
         {runsSession && <Route path="attendance" element={<Attendance account={account} versionId={version.id} />} />}
         {runsSession && <Route path="assignments" element={<Assignments account={account} versionId={version.id} />} />}
         {isErda && <Route path="today" element={<Today account={account} versionId={version.id} />} />}

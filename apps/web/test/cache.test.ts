@@ -72,7 +72,7 @@ const list = (tutees: string[]): Bootstrap => ({
   sessions: [{ id: 7, number: 7, heldOn: '2027-01-16', dueAt: '2027-01-16T15:59:59.999Z', extendedUntil: '2027-01-18T15:59:59.999Z' }],
   sessionId: 7,
   reports: tutees.map((tuteeId) => ({ tuteeId, firstName: 'Sample', lastName: 'Tutee', subject: 'math', group: 1, tier: 'basic', status: 'due' })),
-  moduleReportsDue: 0,
+  modulesDue: [],
 });
 const paths = async () => (await db.cache.toArray()).map((row) => row.path).sort();
 const form = (tuteeId: string) => formPath({ versionId: 1, sessionId: 7, tuteeId, subject: 'math' });

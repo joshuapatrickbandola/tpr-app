@@ -28,6 +28,7 @@ import { moveGroup } from './groups';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
+import { listMyModules } from './modules';
 import { getOverview } from './overview';
 import { getReportForm } from './reports';
 import { createSession, getSessionList } from './sessions';
@@ -181,6 +182,11 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
       subject: c.req.param('subject') as 'math' | 'english',
     });
     return form ? c.json(form) : c.json(NOT_FOUND, 404);
+  });
+
+  version.get('/my-modules', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'fileAsTutor') ? c.json(await listMyModules(db, access)) : c.json(TUTOR_ONLY, 403);
   });
 
   version.get('/board', async (c) => {

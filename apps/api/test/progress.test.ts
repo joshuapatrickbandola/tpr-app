@@ -153,7 +153,7 @@ it('leaves an assessment alone when an older report is edited', async () => {
 });
 
 it('keeps asking for feedback on the module that was taught, not the next one', async () => {
-  const due = async () => bootstrapSchema.parse(await (await api.get(`/v/${version}/bootstrap`, cookie)).json()).moduleReportsDue;
+  const due = async () => bootstrapSchema.parse(await (await api.get(`/v/${version}/bootstrap`, cookie)).json()).modulesDue.length;
   const before = await due();
   await save(7, 'yes');
   expect(await due()).toBe(before);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { MarkTutee, MarkTutor } from './attendance.ts';
+import type { SaveFeedback } from './modules.ts';
 import type { SaveReport } from './reportForm.ts';
 
 /** Each entry takes a few database requests, and the free Workers plan limits those per call. */
@@ -10,6 +11,7 @@ export type SyncEntry = { mutationId: string } & (
   | { kind: 'report'; report: SaveReport }
   | { kind: 'attendance'; mark: MarkTutee }
   | { kind: 'tutorAttendance'; mark: MarkTutor }
+  | { kind: 'moduleFeedback'; feedback: SaveFeedback }
 );
 
 /** Entries are checked one by one, so a bad one can't block the rest. */

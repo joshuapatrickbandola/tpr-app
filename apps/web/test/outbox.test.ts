@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import type { SaveReport, SyncOutcome, SyncResponse } from '@tpr/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api';
-import { entryKey, isMark, newDraft, readLocal, Store, submitMarks, submitReport, writeDraft, type OutboxEntry, type Place, type ReportEntry } from '../src/store';
+import { entryKey, isFeedback, isMark, newDraft, readFeedback, readLocal, Store, submitFeedback, submitMarks, writeFeedbackDraft, submitReport, writeDraft, type OutboxEntry, type Place, type ReportEntry } from '../src/store';
 import { createSync, newestOwn } from '../src/sync';
 
 const ME = 'sample.tutor@student.ateneo.edu';
@@ -28,7 +28,7 @@ class Server {
     if (!this.online) throw new ApiError('offline');
     this.batches.push(entries);
     const results = entries.map((entry) => {
-      const outcome = (isMark(entry) ? undefined : this.answer(entry)) ?? this.done.get(entry.mutationId) ?? this.save(entry);
+      const outcome = (isMark(entry) || isFeedback(entry) ? undefined : this.answer(entry)) ?? this.done.get(entry.mutationId) ?? this.save(entry);
       if (outcome.status === 'saved') this.done.set(entry.mutationId, outcome);
       return { mutationId: entry.mutationId, outcome };
     });
@@ -37,6 +37,12 @@ class Server {
   };
   private save(entry: OutboxEntry): SyncOutcome {
     if (isMark(entry)) return { status: 'saved', version: entry.mark.baseVersion + 1 };
+    if (isFeedback(entry)) {
+      const saved = this.versions.get('feedback') ?? 0;
+      if (saved !== entry.feedback.baseVersion) return { status: 'conflict', error: 'changed' };
+      this.versions.set('feedback', saved + 1);
+      return { status: 'saved', version: saved + 1 };
+    }
     const r = entry.report;
     const version = this.versions.get(r.tuteeId) ?? 0;
     if (version !== r.baseVersion) return { status: 'conflict', error: 'changed' };
@@ -228,4 +234,33 @@ it("keeps a tutor's two halves apart", async () => {
   const { marks } = sync.getState();
   expect(marks.get('7 tutor-1 attendance 5')?.status).toBe('present');
   expect(marks.get('7 tutor-1 attendance 6')?.status).toBe('absent');
+});
+
+it('sends module feedback, and an edit made while offline builds on the saved one', async () => {
+  const at = { account: ME, versionId: 1, roundId: 2, moduleId: 3 };
+  const give = (worked: string, baseVersion = 0) =>
+    submitFeedback(at, 'Division', { moduleId: 3, roundId: 2, unclear: '', improve: '', worked, baseVersion, submittedAt: '2027-01-16T10:00:00.000Z' }, db);
+  await writeFeedbackDraft(at, { unclear: '', improve: '', worked: 'Draft', baseVersion: 0 }, db);
+  server.online = false;
+  await give('First');
+  expect((await readFeedback(at, db)).draft).toBeUndefined();
+  await give('Second'); // the first never left, so it is replaced
+  expect(await db.outbox.count()).toBe(1);
+
+  // The server saves it, but the reply is lost. Then they edit it again and start another draft.
+  server.online = true;
+  server.loseReply = true;
+  await sync.syncNow(ME);
+  await give('Third');
+  await writeFeedbackDraft(at, { unclear: '', improve: '', worked: 'Fourth', baseVersion: 0 }, db);
+  expect(await db.outbox.count()).toBe(2);
+  server.loseReply = false;
+  await sync.syncNow(ME);
+  expect(await db.outbox.count()).toBe(0);
+  expect(server.versions.get('feedback')).toBe(2);
+  expect((await readFeedback(at, db)).draft).toMatchObject({ worked: 'Fourth', baseVersion: 2 });
+
+  await give('Old', 1);
+  await sync.syncNow(ME);
+  expect((await readFeedback(at, db)).entry).toMatchObject({ status: 'conflict', feedback: { worked: 'Old' } });
 });

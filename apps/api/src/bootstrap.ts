@@ -28,7 +28,7 @@ export async function bootstrap(db: Database, access: Access, askedFor: number |
   const reachable = sessions.filter((s) => current && s.heldOn <= current.heldOn);
   const session = askedFor === null ? current : reachable.find((s) => s.id === askedFor);
   if (askedFor !== null && !session) return null;
-  if (!session) return { sessions: [], sessionId: null, reports: [], moduleReportsDue: 0 };
+  if (!session) return { sessions: [], sessionId: null, reports: [], modulesDue: [] };
 
   const rows = await select<Row>(
     db,
@@ -52,7 +52,7 @@ export async function bootstrap(db: Database, access: Access, askedFor: number |
   );
 
   const wantsFeedback = session === current && hasStarted(session, now);
-  const modules = new Set(rows.filter((row) => row.moduleId && !row.hasFeedback).map((row) => row.moduleId));
+  const modules = new Set(rows.flatMap((row) => (row.moduleId && !row.hasFeedback ? [row.moduleId] : [])));
   return {
     sessions: reachable.map(({ id, number, heldOn, dueAt, extendedUntil }) => ({
       id,
@@ -75,6 +75,6 @@ export async function bootstrap(db: Database, access: Access, askedFor: number |
         now,
       ),
     })),
-    moduleReportsDue: wantsFeedback ? modules.size : 0,
+    modulesDue: wantsFeedback ? [...modules] : [],
   };
 }

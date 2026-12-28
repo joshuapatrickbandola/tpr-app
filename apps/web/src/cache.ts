@@ -1,7 +1,7 @@
-import { bootstrapSchema, reportStatus, type Board, type Bootstrap, type ReportForm, type SessionTimes } from '@tpr/shared';
+import { bootstrapSchema, reportStatus, type Board, type Bootstrap, type MyModules, type ReportForm, type SessionTimes } from '@tpr/shared';
 import type { ZodType } from 'zod';
 import { ApiError, get } from './api';
-import { formPath, store, type CachedAnswer, type MarkEntry, type ReportEntry, type Store } from './store';
+import { formPath, store, type CachedAnswer, type FeedbackEntry, type MarkEntry, type ReportEntry, type Store } from './store';
 
 const KEEP = 30 * 24 * 60 * 60 * 1000; // as long as a sign-in lasts
 const PATIENCE = 3000; // on a weak signal, show the saved copy after this
@@ -154,6 +154,20 @@ export async function updateSavedBoard(entry: MarkEntry, version: number, db: St
     t.id === mark.tuteeId && version > t.version ? { ...t, status: mark.status, version, conflict: null } : t,
   );
   await db.cache.put({ ...row, data: { ...board, tutees } });
+}
+
+export function modulesPath(versionId: number): string {
+  return `/v/${versionId}/my-modules`;
+}
+
+/** Puts feedback that was just saved into the saved module list. */
+export async function updateSavedModules({ account, versionId, feedback }: FeedbackEntry, version: number, db: Store): Promise<void> {
+  const row = await db.cache.get(keyOf({ account, versionId, path: modulesPath(versionId) }));
+  const list = row?.data as MyModules | undefined;
+  if (!row || list?.roundId !== feedback.roundId) return;
+  const { unclear, improve, worked } = feedback;
+  const modules = list.modules.map((m) => (m.id === feedback.moduleId ? { ...m, feedback: { unclear, improve, worked, version } } : m));
+  await db.cache.put({ ...row, data: { ...list, modules } });
 }
 
 export function timesOf(session: { heldOn: string; dueAt: string; extendedUntil: string }): SessionTimes {

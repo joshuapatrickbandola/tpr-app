@@ -1,14 +1,14 @@
-import { bootstrapSchema, hasStarted, reportFormSchema, reportStatus, type Bootstrap } from '@tpr/shared';
+import { bootstrapSchema, hasStarted, myModulesSchema, reportFormSchema, reportStatus, type Bootstrap } from '@tpr/shared';
 import { useEffect } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import { get } from './api';
 import arrow from './assets/dropdown-arrow.svg';
-import { prepareSession, sessionPath, timesOf } from './cache';
+import { modulesPath, prepareSession, remember, sessionPath, timesOf } from './cache';
 import { groupCode, longDate, SENT, SUBJECTS, TIERS } from './labels';
 import { InstallHint } from './install';
 import { Problems, useOutbox } from './Outbox';
 import { Count, Loading, Screen } from './Screen';
-import { isReport, placeKey } from './store';
+import { isFeedback, isReport, placeKey } from './store';
 import { useSync } from './sync';
 import { useLoad } from './useLoad';
 
@@ -30,7 +30,9 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
   const [params, setParams] = useSearchParams();
   const { state } = useLocation() as { state: { sent?: Sent } | null };
   const { saves, saved } = useSync();
-  const outbox = useOutbox(account).filter(isReport).filter((e) => e.versionId === versionId);
+  const unsent = useOutbox(account).filter((e) => e.versionId === versionId);
+  const outbox = unsent.filter(isReport);
+  const givenFeedback = new Set(unsent.filter(isFeedback).filter((e) => e.status === 'waiting').map((e) => e.feedback.moduleId));
   const local = new Set(outbox.filter((e) => e.status === 'waiting').map(placeKey));
   const asked = params.get('session');
   const { data, saved: isCopy, error, retry } = useLoad(sessionPath(versionId, asked ?? undefined), bootstrapSchema, tutorView, {
@@ -40,6 +42,8 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
   useEffect(() => {
     if (data && !isCopy) {
       void prepareSession({ account, versionId }, data, (path) => get(path, reportFormSchema, tutorView));
+      const path = modulesPath(versionId);
+      get(path, myModulesSchema, tutorView).then((list) => remember({ account, versionId, path }, list), () => undefined);
     }
   }, [data, isCopy, account, versionId, tutorView]);
 
@@ -94,6 +98,7 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
   const submitted = reports.filter(isIn);
   const notDue = reports.filter((r) => !isIn(r) && r.status === 'not_due');
   const count = waiting.filter((r) => r.status !== 'upcoming').length;
+  const modulesDue = data.modulesDue.filter((id) => !givenFeedback.has(id)).length;
   const missing = waiting.some((r) => r.status === 'missing');
 
   return (
@@ -120,7 +125,7 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
         <>
           <div className="counts">
             <Count n={count} label={`tutee ${plural(count)} ${missing ? 'missing' : 'due'}`} tone="red" />
-            <Count n={data.moduleReportsDue} label={`module ${plural(data.moduleReportsDue)} due`} tone="yellow" />
+            <Count n={modulesDue} label={`module ${plural(modulesDue)} due`} tone="yellow" />
           </div>
           {waiting.length > 0 && <p className="note">{deadlineNote(session, now)}</p>}
         </>

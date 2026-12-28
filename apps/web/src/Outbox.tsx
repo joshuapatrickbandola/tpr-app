@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import { connection } from './api';
 import { SUBJECTS } from './labels';
-import { isMark, store, type OutboxEntry } from './store';
+import { isFeedback, isMark, isReport, store, type OutboxEntry } from './store';
 import { sync, useSync } from './sync';
 
 /** Everything this account submitted that isn't saved on the server. Empty while it loads. */
@@ -15,7 +15,7 @@ export function useOutbox(account: string): OutboxEntry[] {
 export function WaitingBar({ account }: { account: string }) {
   const waiting = useOutbox(account).filter((e) => e.status === 'waiting');
   const count = waiting.length;
-  const word = waiting.some(isMark) ? 'change' : 'report';
+  const word = waiting.every(isReport) ? 'report' : 'change';
   const { stuck } = useSync();
   const offline = useSyncExternalStore(connection.subscribe, connection.isOffline);
   if (count === 0) {
@@ -49,7 +49,7 @@ export function Problems({ entries }: { entries: OutboxEntry[] }) {
   if (problems.length === 0) return null;
 
   function remove(entry: OutboxEntry) {
-    if (isMark(entry) || entry.status === 'held' || window.confirm(`Delete your unsent report for ${entry.tuteeName}? This can't be undone.`)) {
+    if (isMark(entry) || entry.status === 'held' || window.confirm(`Delete your unsent ${isFeedback(entry) ? 'feedback on' : 'report for'} ${entry.tuteeName}? This can't be undone.`)) {
       void store.outbox.delete(entry.seq);
     }
   }
@@ -60,12 +60,12 @@ export function Problems({ entries }: { entries: OutboxEntry[] }) {
         {problems.map((e) => (
           <li key={e.seq} className="callout">
             <b>
-              {e.tuteeName}, {isMark(e) ? 'attendance' : SUBJECTS[e.subject]}
+              {e.tuteeName}, {isMark(e) ? 'attendance' : isFeedback(e) ? 'feedback' : SUBJECTS[e.subject]}
             </b>
             <span>{e.status === 'held' ? HELD : e.error}</span>
             <div className="actions">
               {!isMark(e) && e.status !== 'held' && (
-                <Link to={`../reports/${e.sessionId}/${e.tuteeId}/${e.subject}`} className="plain">
+                <Link to={isFeedback(e) ? `../modules/${e.feedback.moduleId}` : `../reports/${e.sessionId}/${e.tuteeId}/${e.subject}`} className="plain">
                   Open it
                 </Link>
               )}

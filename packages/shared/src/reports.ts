@@ -57,6 +57,6 @@ export const bootstrapSchema = z.object({
     }),
   ),
   /** Modules taught this session that still need this tutor's feedback. */
-  moduleReportsDue: z.number(),
+  modulesDue: z.array(z.number()).default([]), // copies saved on phones before this existed don't have it
 });
 export type Bootstrap = z.infer<typeof bootstrapSchema>;

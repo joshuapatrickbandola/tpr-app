@@ -2,6 +2,7 @@ import {
   can,
   markTuteeSchema,
   markTutorSchema,
+  saveFeedbackSchema,
   saveReportSchema,
   syncOutcomeSchema,
   type Division,
@@ -13,11 +14,13 @@ import {
 } from '@tpr/shared';
 import { markTutee, markTutor } from './attendance';
 import { select, type Database } from './database';
+import { saveFeedback } from './modules';
 import { listOptions, saveReport } from './reports';
 import { listSessions } from './sessions';
 
 const NOT_VALID: SyncOutcome = { status: 'refused', error: 'Some answers are missing or not valid.' };
 const NO_ATTENDANCE: SyncOutcome = { status: 'refused', error: "You can't take attendance in this version." };
+const NO_ACCESS: SyncOutcome = { status: 'refused', error: 'You no longer have access to this version.' };
 const TRY_LATER: SyncOutcome = { status: 'failed', error: 'Something went wrong. Please try again.' };
 
 /**
@@ -81,6 +84,8 @@ export async function sync(
     return options;
   };
 
+  // What the device's clock said, corrected by how far off it is now.
+  const correct = (time: string) => new Date(time).getTime() + receivedAt.getTime() - sentAt.getTime();
   const shared = { ...place, sentAt, receivedAt, accessEndedAt, sessions, current, optionsFor };
   async function apply(mutationId: string, entry: Record<string, unknown>): Promise<SyncOutcome> {
     if (entry.kind === 'attendance' || entry.kind === 'tutorAttendance') {
@@ -88,12 +93,18 @@ export async function sync(
       const tutor = entry.kind === 'tutorAttendance' ? markTutorSchema.safeParse(entry.mark).data : undefined;
       const mark = tutee ?? tutor;
       if (!mark) return NOT_VALID;
-      const markedAt = new Date(mark.markedAt).getTime() + receivedAt.getTime() - sentAt.getTime();
+      const markedAt = correct(mark.markedAt);
       // Whether they may was true or false when they tapped, so a version closing later doesn't matter.
       const allowed = division !== null && can({ as: division, staffKind: null, readOnly: false }, 'takeAttendance');
       if (!allowed || (accessEndedAt && markedAt > accessEndedAt.getTime())) return NO_ATTENDANCE;
       const context = { ...shared, mutationId };
       return tutor ? markTutor(db, context, tutor) : markTutee(db, context, tutee!);
+    }
+    if (entry.kind === 'moduleFeedback') {
+      const feedback = saveFeedbackSchema.safeParse(entry.feedback);
+      if (!feedback.success) return NOT_VALID;
+      if (accessEndedAt && correct(feedback.data.submittedAt) > accessEndedAt.getTime()) return NO_ACCESS;
+      return saveFeedback(db, { ...place, mutationId }, feedback.data);
     }
     const report = saveReportSchema.safeParse(entry.report);
     if (entry.kind !== 'report' || !report.success) return NOT_VALID;

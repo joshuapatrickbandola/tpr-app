@@ -39,7 +39,7 @@ describe('GET /bootstrap', () => {
     expect(work.reports).toHaveLength(2);
     expect(work.reports.map((r) => [r.subject, r.group])).toEqual([['math', 1], ['math', 4]]);
     expect(work.reports[0]).toMatchObject({ firstName: expect.any(String), tier: expect.any(String), status: 'due' });
-    expect(work.moduleReportsDue).toBeGreaterThan(0);
+    expect(work.modulesDue.length).toBeGreaterThan(0);
   });
 
   it.each([
@@ -52,7 +52,7 @@ describe('GET /bootstrap', () => {
     const work = await load();
     expect(work.sessionId).toBe(session[number]);
     expect(work.reports.map((r) => r.status)).toEqual([status, status]);
-    if (status === 'upcoming') expect(work.moduleReportsDue).toBe(0);
+    if (status === 'upcoming') expect(work.modulesDue).toEqual([]);
     await setDay(api.db, 'saturday');
   });
 
@@ -86,12 +86,12 @@ describe('GET /bootstrap', () => {
   });
 
   it('stops counting a module once the tutor gives feedback on it', async () => {
-    const before = (await load()).moduleReportsDue;
+    const before = (await load()).modulesDue.length;
     await api.db.exec(`INSERT INTO module_feedback (id, tutor_id, module_id, round_id, worked)
       SELECT gen_random_uuid(), '${TUTOR.id}', m.id, r.id, 'Clear pictures.'
       FROM modules m JOIN rounds r ON r.version_id = m.version_id WHERE m.version_id = ${version}`);
     expect(before).toBeGreaterThan(0);
-    expect((await load()).moduleReportsDue).toBe(0);
+    expect((await load()).modulesDue).toEqual([]);
   });
 
   it('refuses sessions from the future, from another version or that make no sense', async () => {

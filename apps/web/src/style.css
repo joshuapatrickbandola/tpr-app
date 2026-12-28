@@ -300,3 +300,7 @@ section ol { margin-bottom: 8px; }
 .progress div { height: 3px; background: #e4e4e4; }
 .progress i { display: block; height: 100%; background: var(--black-1); }
 .more { width: 100%; margin-top: 12px; }
+
+/* Modules */
+.goals { display: grid; gap: 6px; margin: 0; padding-left: 18px; }
+.answers { display: grid; gap: 16px; }
