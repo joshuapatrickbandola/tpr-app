@@ -35,6 +35,8 @@ export const tuteeProfileSchema = tuteeSummarySchema.extend({
       awaitingAssessment: z.boolean(),
     }),
   ),
+  /** How many tutees each group in their grade has, M1 to M6 and E1 to E6. Only for people who can move them. */
+  groupSizes: z.object({ math: z.array(z.number()), english: z.array(z.number()) }).optional(),
   /** Newest first. Left out completely for DEE. */
   reports: z
     .array(z.object({ sessionId: z.number(), session: z.number(), subject: z.enum(['math', 'english']), tutorName: z.string() }))

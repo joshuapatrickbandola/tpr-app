@@ -1,4 +1,15 @@
-import { actorFor, assignSchema, can, googleSignInSchema, joinRequestSchema, joinSchema, syncRequestSchema, type SignInStart } from '@tpr/shared';
+import {
+  actorFor,
+  assignSchema,
+  can,
+  createSessionSchema,
+  googleSignInSchema,
+  joinRequestSchema,
+  joinSchema,
+  moveGroupSchema,
+  syncRequestSchema,
+  type SignInStart,
+} from '@tpr/shared';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
@@ -9,10 +20,12 @@ import { verifyGoogleSignIn } from './auth';
 import { bootstrap } from './bootstrap';
 import type { Database } from './database';
 import { getTuteeReport } from './history';
+import { moveGroup } from './groups';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
 import { getReportForm } from './reports';
+import { createSession, getSessionList } from './sessions';
 import { sync } from './sync';
 import { getTutee, listTutees, openPrivateDetails, type Access } from './tutees';
 
@@ -32,6 +45,7 @@ const NONCE_SECONDS = 60 * 60;
 const NOT_FOUND = { error: 'Not found.' };
 const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 const TUTOR_ONLY = { error: 'Switch to your tutor view first.' };
+const NOT_VALID = { error: 'This request is not valid.' };
 const TRY_AGAIN = "Sign-in didn't work. Please try again.";
 const CODE_ERRORS = {
   wrong: { status: 404, error: "That code doesn't match an open version. Check it with your ERDA." },
@@ -173,9 +187,32 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     const { db, access } = c.var;
     if (!can(access.actor, 'assignTutors')) return c.json(NOT_FOUND, 404);
     const body = assignSchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: 'This request is not valid.' }, 400);
+    if (!body.success) return c.json(NOT_VALID, 400);
     const problem = await assign(db, access, body.data);
     return problem ? c.json({ error: problem }, 409) : c.body(null, 204);
+  });
+
+  version.get('/sessions', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'createSessions') ? c.json(await getSessionList(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.post('/sessions', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'createSessions')) return c.json(NOT_FOUND, 404);
+    const body = createSessionSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Choose a date.' }, 400);
+    const problem = await createSession(db, access, body.data.heldOn);
+    return problem ? c.json({ error: problem }, 409) : c.body(null, 204);
+  });
+
+  version.put(`/tutees/:id{${UUID}}/groups`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'recordTiersAndGroups')) return c.json(NOT_FOUND, 404);
+    const body = moveGroupSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    const problem = await moveGroup(db, access, c.req.param('id').toLowerCase(), body.data);
+    return problem ? c.json({ error: problem.error }, problem.missing ? 404 : 409) : c.body(null, 204);
   });
 
   version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));
@@ -203,7 +240,7 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   // Outside the group above, because work submitted in time still counts after a version closes.
   app.post('/v/:versionId{[0-9]{1,9}}/sync', signedIn, async (c) => {
     const body = syncRequestSchema.safeParse(await c.req.json().catch(() => null));
-    if (!body.success) return c.json({ error: 'This request is not valid.' }, 400);
+    if (!body.success) return c.json(NOT_VALID, 400);
     if (body.data.account !== c.var.user.email) return c.json({ error: 'Sign in to continue.' }, 401);
     const place = { versionId: Number(c.req.param('versionId')), userId: c.var.user.id };
     const response = await sync(c.var.db, place, new Date(body.data.sentAt), body.data.entries);

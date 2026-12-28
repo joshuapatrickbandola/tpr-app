@@ -276,7 +276,7 @@ section ol { margin-bottom: 8px; }
 .slot { margin: 10px 0 16px; }
 .slot h3 { margin: 0; color: var(--black-3); font-size: 12px; font-weight: 300; }
 .seat { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 10px; min-height: 54px; padding: 5px 6px; border-bottom: 0.5px solid var(--divider); line-height: 17px; }
-.slot select {
+.slot select, .two select {
   width: 100%;
   min-height: 44px;
   padding: 6px 8px;
@@ -287,7 +287,7 @@ section ol { margin-bottom: 8px; }
   font: inherit;
   font-size: 16px; /* iPhones zoom in on anything smaller */
 }
-.slot select:disabled { background: #f5f5f5; opacity: 1; }
+.slot select:disabled, .two select:disabled { background: #f5f5f5; opacity: 1; }
 .slot select.need { border-color: var(--red-1); }
 .slot select.fill { margin-top: 8px; border-style: dashed; }
 .seat .error { color: var(--red-1); }

@@ -1,8 +1,9 @@
 import { actorFor, can, slotOf, tuteePrivateSchema, tuteeProfileSchema, type Me, type TuteePrivate, type TuteeProfile } from '@tpr/shared';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import { get, messageOf } from './api';
 import { groupCode, lessonName, SUBJECTS, TIERS } from './labels';
+import { MoveGroups } from './MoveGroups';
 import { Loading, Screen } from './Screen';
 import { Initials } from './Tutees';
 import { useLoad } from './useLoad';
@@ -12,9 +13,11 @@ const PRESENCE = { present: 'Present', absent: 'Absent' };
 /** P1 */
 export function TuteeScreen({ version, tutorView }: { version: Me['versions'][number]; tutorView: boolean }) {
   const { tuteeId } = useParams();
-  const back = `/v/${version.id}/tutees`;
-  const path = `${back}/${tuteeId}`;
-  const { data: tutee, error, retry } = useLoad(path, tuteeProfileSchema, tutorView);
+  const from = (useLocation().state as { back?: string } | null)?.back;
+  const [moves, setMoves] = useState(0);
+  const back = from ?? `/v/${version.id}/tutees`;
+  const path = `/v/${version.id}/tutees/${tuteeId}`;
+  const { data: tutee, error, retry } = useLoad(path, tuteeProfileSchema, tutorView, { refresh: moves });
   if (!tutee) {
     return (
       <Screen title="Tutee" back={back}>
@@ -61,6 +64,7 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
           </div>
         )}
       </dl>
+      {tutee.groupSizes && <MoveGroups key={`groups ${tutee.id}`} tutee={tutee} path={path} onChange={() => setMoves((n) => n + 1)} />}
       {actor && can(actor, 'seePrivateDetails') && (
         <PrivateDetails key={tutee.id} path={`${path}/private`} withAddress={can(actor, 'seeAddress')} />
       )}

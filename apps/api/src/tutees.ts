@@ -1,7 +1,7 @@
 import { can, type Actor, type Presence, type Subject, type TuteePrivate, type TuteeList, type TuteeProfile, type TuteeSummary } from '@tpr/shared';
 import { select, type Database } from './database';
 import { listTuteeReports } from './history';
-import { listSessions, type Session } from './sessions';
+import { findRound, listSessions, type Session } from './sessions';
 
 const BOTH: Subject[] = ['math', 'english'];
 
@@ -64,7 +64,7 @@ export async function getTutee(db: Database, access: Access, tuteeId: string): P
   const allowed = await visibleSubjects(db, access, current, tuteeId);
   if (!allowed) return null;
 
-  const [found] = await select<Omit<TuteeProfile, 'subjects' | 'attendance' | 'reports'> & { presence: Presence | null }>(
+  const [found] = await select<Omit<TuteeProfile, 'subjects' | 'attendance' | 'reports' | 'groupSizes'> & { presence: Presence | null }>(
     db,
     `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade,
             extract(year FROM age((now() AT TIME ZONE 'Asia/Manila')::date, t.birth_date))::int AS age,
@@ -100,7 +100,22 @@ export async function getTutee(db: Database, access: Access, tuteeId: string): P
      ORDER BY s.subject`,
     [access.versionId, tuteeId, tutee.grade, allowed],
   );
-  return { ...tutee, attendance: current && { session: current.number, status: presence }, subjects, reports };
+  return { ...tutee, attendance: current && { session: current.number, status: presence }, subjects, reports, groupSizes: await groupSizes(db, access, tutee.grade, current) };
+}
+
+async function groupSizes(db: Database, access: Access, grade: number, current: Session | null): Promise<TuteeProfile['groupSizes']> {
+  if (!can(access.actor, 'recordTiersAndGroups')) return undefined;
+  const rows = await select<{ subject: Subject; number: number; size: number }>(
+    db,
+    `SELECT g.subject, g.number, count(e.tutee_id)::int AS size
+     FROM groups g LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.left_at IS NULL
+     LEFT JOIN enrollments e ON e.version_id = $1 AND e.tutee_id = gm.tutee_id AND e.left_at IS NULL
+     WHERE g.round_id = $2 AND g.grade = $3 GROUP BY g.id`,
+    [access.versionId, await findRound(db, access.versionId, current), grade],
+  );
+  const sizes = { math: [0, 0, 0, 0, 0, 0], english: [0, 0, 0, 0, 0, 0] };
+  for (const { subject, number, size } of rows) sizes[subject][number - 1] = size;
+  return sizes;
 }
 
 /** Reads the private details and logs it in one statement, so they can't be opened without a record. */

@@ -1,6 +1,6 @@
 import type { Board, BoardAssignment, BoardTutee, BoardTutor, MarkTutee, MarkTutor, Presence, Subject, SyncOutcome } from '@tpr/shared';
 import { select, type Database } from './database';
-import { findReachable, listSessions, type Session } from './sessions';
+import { findReachable, findRound, listSessions, type Session } from './sessions';
 
 const latestTier = (subject: Subject) =>
   `(SELECT tier FROM placements WHERE version_id = $1 AND tutee_id = e.tutee_id AND subject = '${subject}' ORDER BY id DESC LIMIT 1)`;
@@ -10,6 +10,7 @@ type Row = Omit<BoardTutee, 'conflict'> & { hasConflict: boolean; firstBy: strin
 /** Every tutee and tutor in the version, with attendance and assignments for the current session. */
 export async function getBoard(db: Database, versionId: number): Promise<Board> {
   const { current } = await listSessions(db, versionId, new Date());
+  const round = await findRound(db, versionId, current);
   const tuteeRows = select<Row>(
     db,
     `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade, g.math, g.english,
@@ -28,7 +29,7 @@ export async function getBoard(db: Database, versionId: number): Promise<Board> 
      LEFT JOIN users u2 ON u2.id = a.conflict_by
      WHERE e.version_id = $1 AND e.left_at IS NULL
      ORDER BY e.grade, t.last_name, t.first_name`,
-    [versionId, current?.id ?? null, current?.roundId ?? null],
+    [versionId, current?.id ?? null, round],
   );
   const tutorRows = select<BoardTutor>(
     db,

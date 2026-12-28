@@ -3,9 +3,12 @@ import { useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
 import { Assignments } from './Assignments';
 import { Attendance } from './Attendance';
+import { Groups } from './Groups';
+import { More } from './More';
 import { WaitingBar } from './Outbox';
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
+import { Sessions } from './Sessions';
 import { Tutees } from './Tutees';
 import { TuteeReportScreen } from './TuteeReportScreen';
 import { TuteeScreen } from './TuteeScreen';
@@ -19,6 +22,12 @@ const STAFF_TABS = [
   { to: 'attendance', label: 'Attendance', icon: 'M4 12l5 6L20 5' },
   { to: 'assignments', label: 'Assignments', icon: 'M4 7h13l-4-4M20 17H7l4 4' },
   TUTEES,
+];
+const ERDA_TABS = [
+  { ...STAFF_TABS[0]!, label: 'Attend' },
+  { ...STAFF_TABS[1]!, label: 'Assign' },
+  TUTEES,
+  { to: 'more', label: 'More', icon: 'M4 6h16M4 12h16M4 18h16' },
 ];
 const TUTOR_TABS = [
   { to: 'reports', label: 'Reports', icon: 'M5 3h12v18H5zM8 8h6M8 12h6M8 16h3' },
@@ -41,7 +50,8 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
   const asTutor = version.division === null || tutorView;
   const actor = actorFor(version, tutorView);
   const runsSession = actor !== null && can(actor, 'takeAttendance');
-  const tabs = asTutor ? TUTOR_TABS : runsSession ? STAFF_TABS : [];
+  const isErda = actor !== null && can(actor, 'createSessions');
+  const tabs = asTutor ? TUTOR_TABS : isErda ? ERDA_TABS : runsSession ? STAFF_TABS : [];
 
   function switchTo(tutor: boolean) {
     localStorage.setItem(storageKey, tutor ? 'yes' : 'no');
@@ -72,6 +82,9 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         )}
         {runsSession && <Route path="attendance" element={<Attendance account={account} versionId={version.id} />} />}
         {runsSession && <Route path="assignments" element={<Assignments account={account} versionId={version.id} />} />}
+        {isErda && <Route path="more" element={<More versionId={version.id} />} />}
+        {isErda && <Route path="sessions" element={<Sessions versionId={version.id} />} />}
+        {isErda && <Route path="groups" element={<Groups account={account} versionId={version.id} />} />}
         <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} />} />
         <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
         <Route
