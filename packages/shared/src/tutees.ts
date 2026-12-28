@@ -8,11 +8,21 @@ export const tuteeSummarySchema = z.object({
 });
 export type TuteeSummary = z.infer<typeof tuteeSummarySchema>;
 
+export const tuteeListSchema = z.object({
+  /** The number of the current session, which decides whose tutees are whose. Null before the first one. */
+  session: z.number().nullable(),
+  /** `subjects` holds only the ones this person may see. */
+  tutees: z.array(tuteeSummarySchema.extend({ subjects: z.array(z.enum(['math', 'english'])) })),
+});
+export type TuteeList = z.infer<typeof tuteeListSchema>;
+
 export const tuteeProfileSchema = tuteeSummarySchema.extend({
   age: z.number().nullable(),
   hasPhoto: z.boolean(),
   healthNote: z.string().nullable(),
   assignmentsAllowed: z.boolean(),
+  /** For the current session. A null status means nobody has marked it yet. */
+  attendance: z.object({ session: z.number(), status: z.enum(['present', 'absent']).nullable() }).nullable(),
   /** Only the subjects this person may see. */
   subjects: z.array(
     z.object({

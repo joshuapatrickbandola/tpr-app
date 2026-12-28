@@ -1,9 +1,10 @@
 import type { Me } from '@tpr/shared';
 import { useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
-import { AccessCheck } from './AccessCheck';
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
+import { Tutees } from './Tutees';
+import { TuteeScreen } from './TuteeScreen';
 
 const TUTOR_TABS = [
   { to: 'reports', label: 'Reports', icon: 'M5 3h12v18H5zM8 8h6M8 12h6M8 16h3' },
@@ -55,7 +56,8 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
             element={<ReportScreen account={account} versionId={version.id} tutorView={tutorView} />}
           />
         )}
-        <Route path="tutees" element={<AccessCheck key={String(tutorView)} version={version} tutorView={tutorView} />} />
+        <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} />} />
+        <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
         <Route path="*" element={<Navigate to={`/v/${version.id}/${asTutor ? 'reports' : 'tutees'}`} replace />} />
       </Routes>
       {asTutor && (

@@ -1,0 +1,148 @@
+import { actorFor, can, slotOf, tuteePrivateSchema, tuteeProfileSchema, type Me, type TuteePrivate, type TuteeProfile } from '@tpr/shared';
+import { useState } from 'react';
+import { useParams } from 'react-router';
+import { get, messageOf } from './api';
+import { groupCode, lessonName, SUBJECTS, TIERS } from './labels';
+import { Loading, Screen } from './Screen';
+import { Initials } from './Tutees';
+import { useLoad } from './useLoad';
+
+const PRESENCE = { present: 'Present', absent: 'Absent' };
+
+/** P1 */
+export function TuteeScreen({ version, tutorView }: { version: Me['versions'][number]; tutorView: boolean }) {
+  const { tuteeId } = useParams();
+  const back = `/v/${version.id}/tutees`;
+  const path = `${back}/${tuteeId}`;
+  const { data: tutee, error, retry } = useLoad(path, tuteeProfileSchema, tutorView);
+  if (!tutee) {
+    return (
+      <Screen title="Tutee" back={back}>
+        <Loading error={error} onRetry={retry} />
+      </Screen>
+    );
+  }
+
+  const actor = actorFor(version, tutorView);
+  const { attendance } = tutee;
+  return (
+    <Screen
+      title={`${tutee.lastName}, ${tutee.firstName}`}
+      sub={`Grade ${tutee.grade}${tutee.age === null ? '' : `, age ${tutee.age}`}`}
+      back={back}
+    >
+      <div className="who">
+        <Initials tutee={tutee} big />
+        <div>
+          <b>
+            {tutee.firstName} {tutee.lastName}
+          </b>
+          {!tutee.hasPhoto && <p className="mute">No photo yet</p>}
+        </div>
+      </div>
+      {tutee.subjects.map((s) => (
+        <Progress key={s.subject} progress={s} />
+      ))}
+      {tutee.healthNote && (
+        <div className="callout">
+          <b>Health note</b>
+          <span>{tutee.healthNote}</span>
+        </div>
+      )}
+      <dl>
+        <div>
+          <dt>Assignments</dt>
+          <dd>{tutee.assignmentsAllowed ? 'Allowed' : 'Not allowed'}</dd>
+        </div>
+        {attendance && (
+          <div>
+            <dt>Session {attendance.session}</dt>
+            <dd>{attendance.status ? PRESENCE[attendance.status] : 'Not marked yet'}</dd>
+          </div>
+        )}
+      </dl>
+      {actor && can(actor, 'seePrivateDetails') && (
+        <PrivateDetails key={tutee.id} path={`${path}/private`} withAddress={can(actor, 'seeAddress')} />
+      )}
+    </Screen>
+  );
+}
+
+function Progress({ progress }: { progress: TuteeProfile['subjects'][number] }) {
+  const { subject, group, tier, lesson, moduleTitle, continued, awaitingAssessment } = progress;
+  const facts = [
+    SUBJECTS[subject],
+    tier ? TIERS[tier] : 'no tier yet',
+    group === null ? 'no group yet' : `group ${groupCode(subject, group)}, Slot ${slotOf(subject, group)}`,
+  ].join(', ');
+  return (
+    <div className="fact">
+      <span className={tier ? `tier ${tier}` : 'mute'}>{facts}</span>
+      {lesson !== null && (
+        <>
+          <b>
+            {awaitingAssessment
+              ? 'Tier finished, waiting for assessment'
+              : `Lesson ${lesson} of 6${moduleTitle ? `: ${lessonName({ moduleTitle, continued })}` : ''}`}
+          </b>
+          <div className="steps" aria-hidden="true">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <i key={n} className={n <= lesson ? 'on' : ''} />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Asks the server only when tapped, because every opening is logged. */
+function PrivateDetails({ path, withAddress }: { path: string; withAddress: boolean }) {
+  const [details, setDetails] = useState<TuteePrivate>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function show() {
+    setBusy(true);
+    setError('');
+    try {
+      setDetails(await get(path, tuteePrivateSchema));
+    } catch (problem) {
+      setError(messageOf(problem));
+    }
+    setBusy(false);
+  }
+
+  if (!details) {
+    return (
+      <>
+        <p role="alert" className="error">
+          {error}
+        </p>
+        <button type="button" className="alt" disabled={busy} onClick={() => void show()}>
+          Show {withAddress ? 'parent, address and hospital' : 'parent contact and hospital'}
+        </button>
+      </>
+    );
+  }
+  const rows: [string, string | null][] = [
+    ['Parent', details.parentName],
+    ['Contact', details.parentContact],
+    ...(details.address === undefined ? [] : [['Address', details.address] as [string, string | null]]),
+    ['Hospital', details.preferredHospital],
+  ];
+  return (
+    <div className="callout pale" role="status">
+      <b>Private details</b>
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value ?? 'Not set'}</dd>
+          </div>
+        ))}
+      </dl>
+      <span>The app recorded that you opened this.</span>
+    </div>
+  );
+}

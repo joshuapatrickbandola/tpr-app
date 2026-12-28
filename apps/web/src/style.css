@@ -215,3 +215,23 @@ dl { display: grid; gap: 8px; margin: 0; }
 dl div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; }
 dt { color: var(--black-3); font-weight: 300; }
 dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+
+/* Tutees */
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #f5f5f5;
+  color: var(--black-3);
+  font-size: 12px;
+}
+.avatar.big { width: 84px; height: 84px; font-size: 26px; font-weight: 300; }
+.who { display: flex; align-items: center; gap: 16px; }
+.who b { font-size: 16px; }
+.steps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 7px; }
+.steps i { height: 3px; background: #dddddd; }
+.steps i.on { background: var(--black-1); }
+.callout dl { margin: 6px 0; }

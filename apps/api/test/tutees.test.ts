@@ -1,4 +1,5 @@
 import { seed, STAFF, TUTEES, TUTORS } from '@tpr/db/testing';
+import type { TuteeList, TuteeProfile } from '@tpr/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApi } from './helpers';
 
@@ -13,7 +14,7 @@ async function one<Row>(sql: string): Promise<Row> {
   return (await api.db.query<Row>(sql)).rows[0]!;
 }
 const as = (who: string, path: string, headers = {}, version = open) => api.get(`/v/${version}${path}`, cookies[who], headers);
-const ids = async (res: Response | Promise<Response>) => ((await (await res).json()) as { id: string }[]).map((t) => t.id);
+const ids = async (res: Response | Promise<Response>) => ((await (await res).json()) as TuteeList).tutees.map((t) => t.id);
 
 // Sample Tutor 2 teaches Math only. This is one of their tutees, and one they don't teach.
 let mine: string;
@@ -45,7 +46,7 @@ describe('a tutor', () => {
     const res = await as('tutor', `/tutees/${mine}`);
     const profile = (await res.json()) as { subjects: { subject: string }[] };
     expect(Object.keys(profile).sort()).toEqual(
-      ['age', 'assignmentsAllowed', 'firstName', 'grade', 'hasPhoto', 'healthNote', 'id', 'lastName', 'subjects'].sort(),
+      ['age', 'assignmentsAllowed', 'attendance', 'firstName', 'grade', 'hasPhoto', 'healthNote', 'id', 'lastName', 'subjects'].sort(),
     );
     expect(profile.subjects.map((s) => s.subject)).toEqual(['math']);
     expect(profile.subjects[0]).toMatchObject({
@@ -54,6 +55,27 @@ describe('a tutor', () => {
       lesson: expect.any(Number),
       moduleTitle: expect.any(String),
     });
+  });
+
+  it('sees which session and subjects the list is for', async () => {
+    const list = (await (await as('tutor', '/tutees')).json()) as TuteeList;
+    expect(list.session).toEqual(expect.any(Number));
+    expect(list.tutees.map((t) => t.subjects)).toEqual([['math'], ['math']]);
+  });
+
+  it("sees the current session's attendance, and not another session's", async () => {
+    const attendance = async () => ((await (await as('tutor', `/tutees/${mine}`)).json()) as TuteeProfile).attendance!;
+    await api.db.exec('DELETE FROM tutee_attendance');
+    const { session, status } = await attendance();
+    expect(status).toBeNull();
+    const mark = (which: string, presence: string) =>
+      api.db.exec(`INSERT INTO tutee_attendance (session_id, tutee_id, status, marked_by)
+                   SELECT s.id, '${mine}', '${presence}', '${STAFF[0]!.id}' FROM sessions s JOIN rounds r ON r.id = s.round_id
+                   WHERE r.version_id = ${open} AND s.number ${which} ${session}`);
+    await mark('<>', 'present');
+    expect(await attendance()).toEqual({ session, status: null });
+    await mark('=', 'absent');
+    expect(await attendance()).toEqual({ session, status: 'absent' });
   });
 
   it('cannot open private details, even for an assigned tutee', async () => {
