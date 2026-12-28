@@ -46,7 +46,7 @@ describe('a tutor', () => {
     const res = await as('tutor', `/tutees/${mine}`);
     const profile = (await res.json()) as { subjects: { subject: string }[] };
     expect(Object.keys(profile).sort()).toEqual(
-      ['age', 'assignmentsAllowed', 'attendance', 'firstName', 'grade', 'hasPhoto', 'healthNote', 'id', 'lastName', 'subjects'].sort(),
+      ['age', 'assignmentsAllowed', 'attendance', 'firstName', 'grade', 'hasPhoto', 'healthNote', 'id', 'lastName', 'reports', 'subjects'].sort(),
     );
     expect(profile.subjects.map((s) => s.subject)).toEqual(['math']);
     expect(profile.subjects[0]).toMatchObject({

@@ -118,6 +118,24 @@ export const reportFormSchema = z.object({
 });
 export type ReportForm = z.infer<typeof reportFormSchema>;
 
+/** One sent report, to read only. */
+export const tuteeReportSchema = z.object({
+  session: z.number(),
+  subject: z.enum(['math', 'english']),
+  tutee: z.object({ firstName: z.string(), lastName: z.string() }),
+  tutorName: z.string(),
+  /** As it was that day. */
+  lesson: z.object({
+    tier: z.enum(['foundational', 'basic', 'intermediate', 'advanced']),
+    number: z.number(),
+    moduleTitle: z.string(),
+    continued: z.boolean(),
+  }),
+  picked: z.array(formOptionSchema.pick({ question: true, label: true })),
+  report: reportAnswersSchema.omit({ optionIds: true }).extend({ submittedAt: z.string(), status: reportStatusSchema }),
+});
+export type TuteeReport = z.infer<typeof tuteeReportSchema>;
+
 /** Nothing before the session day. After Monday a missing report can be sent, but a sent one can't be edited. */
 export function reportEditing(session: SessionTimes, isSubmitted: boolean, now: Date): ReportForm['editing'] {
   if (!hasStarted(session, now)) return 'not_yet';

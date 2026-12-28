@@ -6,6 +6,7 @@ import type { JWTVerifyGetKey } from 'jose';
 import { verifyGoogleSignIn } from './auth';
 import { bootstrap } from './bootstrap';
 import type { Database } from './database';
+import { getTuteeReport } from './history';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
@@ -177,6 +178,15 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   version.get(`/tutees/:id{${UUID}}`, async (c) => {
     const tutee = await getTutee(c.var.db, c.var.access, c.req.param('id').toLowerCase());
     return tutee ? c.json(tutee) : c.json(NOT_FOUND, 404);
+  });
+
+  version.get(`/tutees/:id{${UUID}}/reports/:sessionId{[0-9]{1,9}}/:subject{math|english}`, async (c) => {
+    const report = await getTuteeReport(c.var.db, c.var.access, {
+      sessionId: Number(c.req.param('sessionId')),
+      tuteeId: c.req.param('id').toLowerCase(),
+      subject: c.req.param('subject') as 'math' | 'english',
+    });
+    return report ? c.json(report) : c.json(NOT_FOUND, 404);
   });
 
   version.get(`/tutees/:id{${UUID}}/private`, async (c) => {

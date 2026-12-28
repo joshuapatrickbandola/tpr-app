@@ -4,6 +4,7 @@ import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
 import { Tutees } from './Tutees';
+import { TuteeReportScreen } from './TuteeReportScreen';
 import { TuteeScreen } from './TuteeScreen';
 
 const TUTOR_TABS = [
@@ -58,6 +59,10 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         )}
         <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} />} />
         <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
+        <Route
+          path="tutees/:tuteeId/reports/:sessionId/:subject"
+          element={<TuteeReportScreen versionId={version.id} tutorView={tutorView} />}
+        />
         <Route path="*" element={<Navigate to={`/v/${version.id}/${asTutor ? 'reports' : 'tutees'}`} replace />} />
       </Routes>
       {asTutor && (

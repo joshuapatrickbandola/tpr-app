@@ -73,7 +73,7 @@ export function ReportScreen({ account, versionId, tutorView }: Props) {
       )}
       {form.editing === 'closed' && form.report && (
         <>
-          <ReportDetail form={form} report={form.report} />
+          <ReportDetail report={form.report} picked={form.options.filter((o) => form.report?.optionIds.includes(o.id))} />
           <p className="mute">Editing closed on Monday.</p>
         </>
       )}

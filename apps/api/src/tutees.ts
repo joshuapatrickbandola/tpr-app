@@ -1,5 +1,6 @@
 import { can, type Actor, type Presence, type Subject, type TuteePrivate, type TuteeList, type TuteeProfile, type TuteeSummary } from '@tpr/shared';
 import { select, type Database } from './database';
+import { listTuteeReports } from './history';
 import { listSessions, type Session } from './sessions';
 
 const BOTH: Subject[] = ['math', 'english'];
@@ -29,6 +30,17 @@ async function visibleTutees(
   return assigned;
 }
 
+/** The subjects this person may see for one tutee. Undefined means they can't see the tutee. */
+export async function visibleSubjects(
+  db: Database,
+  access: Access,
+  current: Session | null,
+  tuteeId: string,
+): Promise<Subject[] | undefined> {
+  const visible = await visibleTutees(db, access, current);
+  return visible === 'all' ? BOTH : visible.get(tuteeId);
+}
+
 export async function listTutees(db: Database, access: Access): Promise<TuteeList> {
   const { current } = await listSessions(db, access.versionId, new Date());
   const visible = await visibleTutees(db, access, current);
@@ -49,11 +61,10 @@ export async function listTutees(db: Database, access: Access): Promise<TuteeLis
 /** Null when the tutee isn't in this version or this person can't see them. The two must look the same. */
 export async function getTutee(db: Database, access: Access, tuteeId: string): Promise<TuteeProfile | null> {
   const { current } = await listSessions(db, access.versionId, new Date());
-  const visible = await visibleTutees(db, access, current);
-  const allowed = visible === 'all' ? BOTH : visible.get(tuteeId);
+  const allowed = await visibleSubjects(db, access, current, tuteeId);
   if (!allowed) return null;
 
-  const [found] = await select<Omit<TuteeProfile, 'subjects' | 'attendance'> & { presence: Presence | null }>(
+  const [found] = await select<Omit<TuteeProfile, 'subjects' | 'attendance' | 'reports'> & { presence: Presence | null }>(
     db,
     `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade,
             extract(year FROM age((now() AT TIME ZONE 'Asia/Manila')::date, t.birth_date))::int AS age,
@@ -67,6 +78,7 @@ export async function getTutee(db: Database, access: Access, tuteeId: string): P
   if (!found) return null;
   const { presence, ...tutee } = found;
 
+  const reports = await listTuteeReports(db, access, tuteeId, allowed);
   const subjects = await select<TuteeProfile['subjects'][number]>(
     db,
     `SELECT s.subject, g.number AS "group", p.tier, p.lesson, m.title AS "moduleTitle",
@@ -88,7 +100,7 @@ export async function getTutee(db: Database, access: Access, tuteeId: string): P
      ORDER BY s.subject`,
     [access.versionId, tuteeId, tutee.grade, allowed],
   );
-  return { ...tutee, attendance: current && { session: current.number, status: presence }, subjects };
+  return { ...tutee, attendance: current && { session: current.number, status: presence }, subjects, reports };
 }
 
 /** Reads the private details and logs it in one statement, so they can't be opened without a record. */

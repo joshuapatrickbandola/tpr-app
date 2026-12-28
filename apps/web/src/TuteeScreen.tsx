@@ -1,6 +1,6 @@
 import { actorFor, can, slotOf, tuteePrivateSchema, tuteeProfileSchema, type Me, type TuteePrivate, type TuteeProfile } from '@tpr/shared';
 import { useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { get, messageOf } from './api';
 import { groupCode, lessonName, SUBJECTS, TIERS } from './labels';
 import { Loading, Screen } from './Screen';
@@ -63,6 +63,25 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
       </dl>
       {actor && can(actor, 'seePrivateDetails') && (
         <PrivateDetails key={tutee.id} path={`${path}/private`} withAddress={can(actor, 'seeAddress')} />
+      )}
+      {tutee.reports && (
+        <section>
+          <h2>Reports</h2>
+          {tutee.reports.length === 0 && <p className="mute">No reports yet.</p>}
+          <ul className="list">
+            {tutee.reports.map((r) => (
+              <li key={`${r.sessionId} ${r.subject}`}>
+                <Link to={`reports/${r.sessionId}/${r.subject}`} className="report-row">
+                  <span className="grow">
+                    Session {r.session}
+                    <span className="row-sub">By {r.tutorName}</span>
+                  </span>
+                  <span className="subject">{SUBJECTS[r.subject]}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </Screen>
   );

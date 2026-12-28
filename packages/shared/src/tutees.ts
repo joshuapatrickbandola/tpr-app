@@ -35,6 +35,10 @@ export const tuteeProfileSchema = tuteeSummarySchema.extend({
       awaitingAssessment: z.boolean(),
     }),
   ),
+  /** Newest first. Left out completely for DEE. */
+  reports: z
+    .array(z.object({ sessionId: z.number(), session: z.number(), subject: z.enum(['math', 'english']), tutorName: z.string() }))
+    .optional(),
 });
 export type TuteeProfile = z.infer<typeof tuteeProfileSchema>;
 
