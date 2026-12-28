@@ -46,3 +46,12 @@ export function Loading({ error, onRetry }: { error: string | undefined; onRetry
     </>
   );
 }
+
+/** A large number under the title. */
+export function Count({ n, label, tone }: { n: number; label: string; tone: 'red' | 'yellow' }) {
+  return (
+    <p className={`count ${n > 0 ? tone : 'zero'}`}>
+      <b>{n}</b> {label}
+    </p>
+  );
+}

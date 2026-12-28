@@ -26,7 +26,7 @@ import { numbered, PickAny, PickOne } from './Choices';
 import { groupCode, lessonName, longDate, SUBJECTS, TIERS } from './labels';
 import { ReportDetail } from './ReportDetail';
 import { Loading, Screen } from './Screen';
-import { forget, newDraft, placeKey, readLocal, submitReport, writeDraft, type OutboxEntry, type Place, type StoredDraft } from './store';
+import { forget, newDraft, placeKey, readLocal, submitReport, writeDraft, type Place, type ReportEntry, type StoredDraft } from './store';
 import { newestOwn, sync, useSync } from './sync';
 import { useLoad } from './useLoad';
 
@@ -99,7 +99,7 @@ interface Local {
   /** The start is a draft that was never submitted. */
   isDraft: boolean;
   /** A submitted report that isn't saved on the server yet. */
-  entry?: OutboxEntry;
+  entry?: ReportEntry;
   copyFrom: { tuteeId: string; firstName: string; subject: Subject; activityIds: number[] }[];
 }
 

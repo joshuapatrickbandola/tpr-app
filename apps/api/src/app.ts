@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import type { JWTVerifyGetKey } from 'jose';
+import { getBoard } from './attendance';
 import { verifyGoogleSignIn } from './auth';
 import { bootstrap } from './bootstrap';
 import type { Database } from './database';
@@ -160,6 +161,11 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
       subject: c.req.param('subject') as 'math' | 'english',
     });
     return form ? c.json(form) : c.json(NOT_FOUND, 404);
+  });
+
+  version.get('/board', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'takeAttendance') ? c.json(await getBoard(db, access.versionId)) : c.json(NOT_FOUND, 404);
   });
 
   version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));

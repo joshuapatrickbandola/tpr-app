@@ -1,6 +1,7 @@
-import type { Me } from '@tpr/shared';
+import { actorFor, can, type Me } from '@tpr/shared';
 import { useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
+import { Attendance } from './Attendance';
 import { WaitingBar } from './Outbox';
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
@@ -8,13 +9,15 @@ import { Tutees } from './Tutees';
 import { TuteeReportScreen } from './TuteeReportScreen';
 import { TuteeScreen } from './TuteeScreen';
 
+const TUTEES = {
+  to: 'tutees',
+  label: 'Tutees',
+  icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 0 1 0 7M19 15c2 1 3 3 3 6',
+};
+const STAFF_TABS = [{ to: 'attendance', label: 'Attendance', icon: 'M4 12l5 6L20 5' }, TUTEES];
 const TUTOR_TABS = [
   { to: 'reports', label: 'Reports', icon: 'M5 3h12v18H5zM8 8h6M8 12h6M8 16h3' },
-  {
-    to: 'tutees',
-    label: 'Tutees',
-    icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 0 1 0 7M19 15c2 1 3 3 3 6',
-  },
+  TUTEES,
 ];
 
 /** The app inside one version. Staff can switch between their division and their own tutoring. */
@@ -31,6 +34,9 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
   const canSwitch = version.division !== null && !version.readOnly;
   const [tutorView, setTutorView] = useState(() => canSwitch && localStorage.getItem(storageKey) === 'yes');
   const asTutor = version.division === null || tutorView;
+  const actor = actorFor(version, tutorView);
+  const runsSession = actor !== null && can(actor, 'takeAttendance');
+  const tabs = asTutor ? TUTOR_TABS : runsSession ? STAFF_TABS : [];
 
   function switchTo(tutor: boolean) {
     localStorage.setItem(storageKey, tutor ? 'yes' : 'no');
@@ -59,17 +65,18 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
             element={<ReportScreen account={account} versionId={version.id} tutorView={tutorView} />}
           />
         )}
+        {runsSession && <Route path="attendance" element={<Attendance account={account} versionId={version.id} />} />}
         <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} />} />
         <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
         <Route
           path="tutees/:tuteeId/reports/:sessionId/:subject"
           element={<TuteeReportScreen versionId={version.id} tutorView={tutorView} />}
         />
-        <Route path="*" element={<Navigate to={`/v/${version.id}/${asTutor ? 'reports' : 'tutees'}`} replace />} />
+        <Route path="*" element={<Navigate to={`/v/${version.id}/${tabs[0]?.to ?? 'tutees'}`} replace />} />
       </Routes>
-      {asTutor && (
+      {tabs.length > 0 && (
         <nav aria-label="App">
-          {TUTOR_TABS.map(({ to, label, icon }) => (
+          {tabs.map(({ to, label, icon }) => (
             <NavLink key={to} to={`/v/${version.id}/${to}`}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d={icon} />

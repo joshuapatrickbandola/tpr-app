@@ -1,34 +1,49 @@
 import {
+  can,
+  markTuteeSchema,
   saveReportSchema,
   syncOutcomeSchema,
+  type Division,
   type FormOption,
   type Subject,
   type SyncOutcome,
   type SyncResponse,
   type VersionStatus,
 } from '@tpr/shared';
+import { markTutee } from './attendance';
 import { select, type Database } from './database';
 import { listOptions, saveReport } from './reports';
 import { listSessions } from './sessions';
 
 const NOT_VALID: SyncOutcome = { status: 'refused', error: 'Some answers are missing or not valid.' };
+const NO_ATTENDANCE: SyncOutcome = { status: 'refused', error: "You can't take attendance in this version." };
 const TRY_LATER: SyncOutcome = { status: 'failed', error: 'Something went wrong. Please try again.' };
 
 /**
- * When this person's access to the version ended, or null if it hasn't. Undefined if they never entered it.
+ * This person's division, and when their access to the version ended, or null if it hasn't.
+ * Null if they never entered it.
  * Work submitted before a version closed, or before they were removed, is still accepted.
  */
-async function accessEnd(db: Database, versionId: number, userId: string): Promise<Date | null | undefined> {
-  const [row] = await select<{ status: VersionStatus; closedAt: string | Date | null; removedAt: string | Date | null }>(
+async function findMember(
+  db: Database,
+  versionId: number,
+  userId: string,
+): Promise<{ division: Division | null; accessEndedAt: Date | null } | null> {
+  const [row] = await select<{
+    status: VersionStatus;
+    division: Division | null;
+    closedAt: string | Date | null;
+    removedAt: string | Date | null;
+  }>(
     db,
-    `SELECT v.status, v.closed_at AS "closedAt", m.removed_at AS "removedAt"
+    `SELECT v.status, m.division, v.closed_at AS "closedAt", m.removed_at AS "removedAt"
      FROM versions v JOIN version_members m ON m.version_id = v.id
      WHERE v.id = $1 AND m.user_id = $2 AND m.joined_at IS NOT NULL AND v.status <> 'draft'`,
     [versionId, userId],
   );
-  if (!row || (row.status === 'closed' && !row.closedAt)) return undefined;
+  if (!row || (row.status === 'closed' && !row.closedAt)) return null;
   const ends = [row.status === 'closed' ? row.closedAt : null, row.removedAt].flatMap((end) => (end ? [new Date(end).getTime()] : []));
-  return ends.length > 0 ? new Date(Math.min(...ends)) : null;
+  return { division: row.division, accessEndedAt: ends.length > 0 ? new Date(Math.min(...ends)) : null };
 }
 
 /** What earlier tries of these entries did. */
@@ -50,12 +65,13 @@ export async function sync(
 ): Promise<SyncResponse | null> {
   const receivedAt = new Date();
   const { versionId, userId } = place;
-  const [accessEndedAt, past, { sessions, current }] = await Promise.all([
-    accessEnd(db, versionId, userId),
+  const [member, past, { sessions, current }] = await Promise.all([
+    findMember(db, versionId, userId),
     pastOutcomes(db, userId, entries.map((e) => e.mutationId.toLowerCase())),
     listSessions(db, versionId, receivedAt),
   ]);
-  if (accessEndedAt === undefined) return null;
+  if (!member) return null;
+  const { division, accessEndedAt } = member;
 
   const loaded = new Map<Subject, Promise<FormOption[]>>();
   const optionsFor = (subject: Subject) => {
@@ -66,6 +82,15 @@ export async function sync(
 
   const shared = { ...place, sentAt, receivedAt, accessEndedAt, sessions, current, optionsFor };
   async function apply(mutationId: string, entry: Record<string, unknown>): Promise<SyncOutcome> {
+    if (entry.kind === 'attendance') {
+      const mark = markTuteeSchema.safeParse(entry.mark);
+      if (!mark.success) return NOT_VALID;
+      const markedAt = new Date(mark.data.markedAt).getTime() + receivedAt.getTime() - sentAt.getTime();
+      // Whether they may was true or false when they tapped, so a version closing later doesn't matter.
+      const allowed = division !== null && can({ as: division, staffKind: null, readOnly: false }, 'takeAttendance');
+      if (!allowed || (accessEndedAt && markedAt > accessEndedAt.getTime())) return NO_ATTENDANCE;
+      return markTutee(db, { ...shared, mutationId }, mark.data);
+    }
     const report = saveReportSchema.safeParse(entry.report);
     if (entry.kind !== 'report' || !report.success) return NOT_VALID;
     return saveReport(db, { ...shared, mutationId }, report.data);

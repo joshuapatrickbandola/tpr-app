@@ -7,8 +7,8 @@ import { prepareSession, sessionPath, timesOf } from './cache';
 import { groupCode, longDate, SENT, SUBJECTS, TIERS } from './labels';
 import { InstallHint } from './install';
 import { Problems, useOutbox } from './Outbox';
-import { Loading, Screen } from './Screen';
-import { placeKey } from './store';
+import { Count, Loading, Screen } from './Screen';
+import { isReport, placeKey } from './store';
 import { useSync } from './sync';
 import { useLoad } from './useLoad';
 
@@ -30,7 +30,7 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
   const [params, setParams] = useSearchParams();
   const { state } = useLocation() as { state: { sent?: Sent } | null };
   const { saves, saved } = useSync();
-  const outbox = useOutbox(account).filter((e) => e.versionId === versionId);
+  const outbox = useOutbox(account).filter(isReport).filter((e) => e.versionId === versionId);
   const local = new Set(outbox.filter((e) => e.status === 'waiting').map(placeKey));
   const asked = params.get('session');
   const { data, saved: isCopy, error, retry } = useLoad(sessionPath(versionId, asked ?? undefined), bootstrapSchema, tutorView, {
@@ -154,14 +154,6 @@ function sessionName(session: Session): string {
 
 function plural(n: number): string {
   return n === 1 ? 'report' : 'reports';
-}
-
-function Count({ n, label, tone }: { n: number; label: string; tone: 'red' | 'yellow' }) {
-  return (
-    <p className={`count ${n > 0 ? tone : 'zero'}`}>
-      <b>{n}</b> {label}
-    </p>
-  );
 }
 
 function Rows({ reports, sessionId, local }: { reports: Report[]; sessionId: number; local?: Set<string> }) {

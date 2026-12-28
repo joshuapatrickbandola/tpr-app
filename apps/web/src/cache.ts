@@ -1,7 +1,7 @@
-import { bootstrapSchema, reportStatus, type Bootstrap, type ReportForm, type SessionTimes } from '@tpr/shared';
+import { bootstrapSchema, reportStatus, type Board, type Bootstrap, type ReportForm, type SessionTimes } from '@tpr/shared';
 import type { ZodType } from 'zod';
 import { ApiError, get } from './api';
-import { formPath, store, type CachedAnswer, type OutboxEntry, type Store } from './store';
+import { formPath, store, type CachedAnswer, type MarkEntry, type ReportEntry, type Store } from './store';
 
 const KEEP = 30 * 24 * 60 * 60 * 1000; // as long as a sign-in lasts
 const PATIENCE = 3000; // on a weak signal, show the saved copy after this
@@ -119,7 +119,7 @@ export async function prepareSession(
 }
 
 /** Puts a report that was just saved into its saved form, so opening it offline shows the right answers. */
-export async function updateSavedForm(entry: OutboxEntry, version: number, db: Store): Promise<void> {
+export async function updateSavedForm(entry: ReportEntry, version: number, db: Store): Promise<void> {
   const key: CacheKey = { account: entry.account, versionId: entry.versionId, path: formPath(entry) };
   const row = await db.cache.get(keyOf(key));
   if (!row) return;
@@ -129,6 +129,21 @@ export async function updateSavedForm(entry: OutboxEntry, version: number, db: S
   const status = reportStatus(timesOf(form.session), { isDue: true, submittedAt: new Date(submittedAt) }, new Date());
   const answers = { finished, worksheet, understanding, participation, lastPlanHelped, ready, notes, optionIds };
   await db.cache.put({ ...row, data: { ...form, report: { ...answers, id, version, submittedAt, status } } });
+}
+
+export function boardPath(versionId: number): string {
+  return `/v/${versionId}/board`;
+}
+
+/** Puts a mark that was just saved into the saved attendance list. */
+export async function updateSavedBoard({ account, versionId, mark }: MarkEntry, version: number, db: Store): Promise<void> {
+  const row = await db.cache.get(keyOf({ account, versionId, path: boardPath(versionId) }));
+  const board = row?.data as Board | undefined;
+  if (!row || board?.session?.id !== mark.sessionId) return;
+  const tutees = board.tutees.map((t) =>
+    t.id === mark.tuteeId && version > t.version ? { ...t, status: mark.status, version, conflict: null } : t,
+  );
+  await db.cache.put({ ...row, data: { ...board, tutees } });
 }
 
 export function timesOf(session: { heldOn: string; dueAt: string; extendedUntil: string }): SessionTimes {

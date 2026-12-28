@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import type { SaveReport, SyncOutcome, SyncResponse } from '@tpr/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api';
-import { newDraft, readLocal, Store, submitReport, writeDraft, type OutboxEntry, type Place } from '../src/store';
+import { entryKey, isMark, newDraft, readLocal, Store, submitMarks, submitReport, writeDraft, type OutboxEntry, type Place, type ReportEntry } from '../src/store';
 import { createSync, newestOwn } from '../src/sync';
 
 const ME = 'sample.tutor@student.ateneo.edu';
@@ -22,20 +22,22 @@ class Server {
   batches: OutboxEntry[][] = [];
   versions = new Map<string, number>();
   done = new Map<string, SyncOutcome>();
-  answer: (entry: OutboxEntry) => SyncOutcome | undefined = () => undefined;
+  answer: (entry: ReportEntry) => SyncOutcome | undefined = () => undefined;
 
   send = async (_versionId: number, entries: OutboxEntry[]): Promise<SyncResponse> => {
     if (!this.online) throw new ApiError('offline');
     this.batches.push(entries);
     const results = entries.map((entry) => {
-      const outcome = this.answer(entry) ?? this.done.get(entry.mutationId) ?? this.save(entry);
+      const outcome = (isMark(entry) ? undefined : this.answer(entry)) ?? this.done.get(entry.mutationId) ?? this.save(entry);
       if (outcome.status === 'saved') this.done.set(entry.mutationId, outcome);
       return { mutationId: entry.mutationId, outcome };
     });
     if (this.loseReply) throw new ApiError('connection lost');
     return { results };
   };
-  private save({ report: r }: OutboxEntry): SyncOutcome {
+  private save(entry: OutboxEntry): SyncOutcome {
+    if (isMark(entry)) return { status: 'saved', version: entry.mark.baseVersion + 1 };
+    const r = entry.report;
     const version = this.versions.get(r.tuteeId) ?? 0;
     if (version !== r.baseVersion) return { status: 'conflict', error: 'changed' };
     this.versions.set(r.tuteeId, version + 1);
@@ -49,7 +51,7 @@ let server: Server;
 let sync: ReturnType<typeof createSync>;
 const submit = (n: number, changes: Partial<SaveReport> = {}, at: Partial<Place> = {}) =>
   submitReport(place(n, at), `Tutee ${n}`, report(n, changes), db);
-const waiting = () => db.outbox.orderBy('seq').toArray();
+const waiting = () => db.outbox.orderBy('seq').toArray() as unknown as Promise<ReportEntry[]>;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -125,7 +127,7 @@ it('saves a change made after a lost reply without a conflict', async () => {
   await sync.syncNow(ME);
   expect(await waiting()).toEqual([]);
   expect(server.versions.get('tutee-1')).toBe(2);
-  expect(server.batches.at(-1)![0]!.report).toMatchObject({ ready: 'review', baseVersion: 1 });
+  expect((server.batches.at(-1)![0] as ReportEntry).report).toMatchObject({ ready: 'review', baseVersion: 1 });
 });
 
 it('lets a tutor keep editing while the report before it sends', async () => {
@@ -165,7 +167,7 @@ it('keeps reports that were refused, held or in conflict, and stops sending them
   await submit(1, { submittedAt: '2027-01-17T10:00:00.000Z' }); // fixed by the tutor
   await sync.syncNow(ME);
   expect(await waiting()).toHaveLength(2);
-  expect(server.batches[1]![0]!.report.submittedAt).toBe('2027-01-16T10:00:00.000Z');
+  expect((server.batches[1]![0] as ReportEntry).report.submittedAt).toBe('2027-01-16T10:00:00.000Z');
 });
 
 it('sends more than one batch, one version at a time, and only for the signed-in account', async () => {
@@ -184,4 +186,28 @@ it('picks up a report submitted while another is being sent', async () => {
   await Promise.all([run, sync.syncNow(ME)]);
   expect(await waiting()).toEqual([]);
   expect(server.versions.size).toBe(2);
+});
+
+it('replaces a waiting mark, and builds a later one on what was saved', async () => {
+  const mark = (status: 'present' | 'absent') =>
+    submitMarks(
+      { account: ME, versionId: 1 },
+      [{ name: 'Tutee 1', mark: { sessionId: 7, tuteeId: 'tutee-1', status, baseVersion: 0, markedAt: '2027-01-16T01:00:00.000Z' } }],
+      db,
+    );
+  await mark('present');
+  await mark('absent');
+  expect(await waiting()).toHaveLength(1);
+
+  server.loseReply = true;
+  await sync.syncNow(ME);
+  await mark('present'); // the server may have the first one, so this goes behind it
+  await submit(1); // the same tutee's report is a separate thing
+  expect(await waiting()).toHaveLength(3);
+  server.loseReply = false;
+  await sync.syncNow(ME);
+  expect(await waiting()).toEqual([]);
+  const last = server.batches.at(-1)![0]!;
+  expect(isMark(last) && last.mark).toMatchObject({ status: 'present', baseVersion: 1 });
+  expect(sync.getState().marks.get(entryKey(last))).toEqual({ status: 'present', version: 2 });
 });

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 import { connection } from './api';
 import { SUBJECTS } from './labels';
-import { store, type OutboxEntry } from './store';
+import { isMark, store, type OutboxEntry } from './store';
 import { sync, useSync } from './sync';
 
 /** Everything this account submitted that isn't saved on the server. Empty while it loads. */
@@ -13,7 +13,9 @@ export function useOutbox(account: string): OutboxEntry[] {
 
 /** Always visible while work is waiting, or without internet. */
 export function WaitingBar({ account }: { account: string }) {
-  const count = useOutbox(account).filter((e) => e.status === 'waiting').length;
+  const waiting = useOutbox(account).filter((e) => e.status === 'waiting');
+  const count = waiting.length;
+  const word = waiting.some(isMark) ? 'change' : 'report';
   const { stuck } = useSync();
   const offline = useSyncExternalStore(connection.subscribe, connection.isOffline);
   if (count === 0) {
@@ -27,7 +29,7 @@ export function WaitingBar({ account }: { account: string }) {
     <div className="waiting" role="status">
       <span>
         {offline && 'Offline. '}
-        {count} {count === 1 ? 'report' : 'reports'} waiting to send.
+        {count} {count === 1 ? word : `${word}s`} waiting to send.
         {stuck && ` Saved on this device. Don't clear your browser data before ${count === 1 ? 'it sends' : 'they send'}.`}
       </span>
       {stuck && (
@@ -41,13 +43,13 @@ export function WaitingBar({ account }: { account: string }) {
 
 const HELD = 'Given to another tutor before your report arrived. ERDA has your report and will decide what to do with it.';
 
-/** Reports the server didn't save, with the reason. */
+/** Work the server didn't save, with the reason. */
 export function Problems({ entries }: { entries: OutboxEntry[] }) {
   const problems = entries.filter((e) => e.status !== 'waiting');
   if (problems.length === 0) return null;
 
   function remove(entry: OutboxEntry) {
-    if (entry.status === 'held' || window.confirm(`Delete your unsent report for ${entry.tuteeName}? This can't be undone.`)) {
+    if (entry.status === 'held' || window.confirm(`Delete your unsent ${isMark(entry) ? 'attendance' : 'report'} for ${entry.tuteeName}? This can't be undone.`)) {
       void store.outbox.delete(entry.seq);
     }
   }
@@ -58,11 +60,11 @@ export function Problems({ entries }: { entries: OutboxEntry[] }) {
         {problems.map((e) => (
           <li key={e.seq} className="callout">
             <b>
-              {e.tuteeName}, {SUBJECTS[e.subject]}
+              {e.tuteeName}, {isMark(e) ? 'attendance' : SUBJECTS[e.subject]}
             </b>
             <span>{e.status === 'held' ? HELD : e.error}</span>
             <div className="actions">
-              {e.status !== 'held' && (
+              {!isMark(e) && e.status !== 'held' && (
                 <Link to={`../reports/${e.sessionId}/${e.tuteeId}/${e.subject}`} className="plain">
                   Open it
                 </Link>

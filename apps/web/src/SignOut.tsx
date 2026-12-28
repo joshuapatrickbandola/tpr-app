@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useOutbox } from './Outbox';
 
-/** Asks first when this account has unsent reports on this device. */
+/** Asks first when this account has unsent work on this device. */
 export function SignOut({ account, onSignOut }: { account: string; onSignOut: () => void }) {
   const [asking, setAsking] = useState(false);
   const unsent = useOutbox(account).filter((e) => e.status !== 'held').length;
@@ -16,7 +16,7 @@ export function SignOut({ account, onSignOut }: { account: string; onSignOut: ()
   return (
     <div className="callout" role="alert">
       <b>
-        You have {unsent} unsent {one ? 'report' : 'reports'}
+        You have {unsent} unsent {one ? 'item' : 'items'}
       </b>
       <span>
         If you sign out, {one ? 'it stays' : 'they stay'} on this device but won't send until you sign in here again with this

@@ -1,8 +1,8 @@
-import { SYNC_BATCH, syncResponseSchema, type SyncOutcome, type SyncRequest, type SyncResponse } from '@tpr/shared';
+import { SYNC_BATCH, syncResponseSchema, type Presence, type SyncOutcome, type SyncRequest, type SyncResponse } from '@tpr/shared';
 import { useSyncExternalStore } from 'react';
 import { ApiError, post } from './api';
-import { updateSavedForm } from './cache';
-import { moveDraft, placeKey, store, type OutboxEntry, type Store } from './store';
+import { updateSavedBoard, updateSavedForm } from './cache';
+import { baseOf, entryKey, isMark, moveDraft, store, type OutboxEntry, type Store } from './store';
 
 const WAITS = [5, 15, 60, 300]; // seconds before trying again
 
@@ -11,18 +11,20 @@ export interface SyncState {
   stuck: boolean;
   /** Goes up each time something is saved, so lists know to load again. */
   saves: number;
-  /** Reports saved since the app opened. */
+  /** What was saved since the app opened. */
   saved: ReadonlySet<string>;
   /** What each saved change turned its starting version into. */
   versions: ReadonlyMap<string, number>;
+  /** Attendance saved since the app opened. */
+  marks: ReadonlyMap<string, { status: Presence; version: number }>;
 }
 
-const stepKey = (report: string, version: number) => `${report} ${version}`;
+const stepKey = (key: string, version: number) => `${key} ${version}`;
 
-/** The version to build on now, if this device's own change was saved while the form was open. */
-export function newestOwn({ versions }: Pick<SyncState, 'versions'>, report: string, version: number): number {
+/** The version to build on now, if this device's own change was saved after the screen loaded. */
+export function newestOwn({ versions }: Pick<SyncState, 'versions'>, key: string, version: number): number {
   let newest = version;
-  for (let next = versions.get(stepKey(report, newest)); next !== undefined; next = versions.get(stepKey(report, newest))) newest = next;
+  for (let next = versions.get(stepKey(key, newest)); next !== undefined; next = versions.get(stepKey(key, newest))) newest = next;
   return newest;
 }
 
@@ -32,14 +34,18 @@ const sendToServer: Send = (versionId, entries) => {
   const body: SyncRequest = {
     account: entries[0]!.account,
     sentAt: new Date().toISOString(),
-    entries: entries.map(({ mutationId, report }) => ({ mutationId, kind: 'report', report })),
+    entries: entries.map((e) =>
+      isMark(e)
+        ? { mutationId: e.mutationId, kind: 'attendance', mark: e.mark }
+        : { mutationId: e.mutationId, kind: 'report', report: e.report },
+    ),
   };
   return post(`/v/${versionId}/sync`, body, syncResponseSchema);
 };
 
 /** Sends one account's waiting work. Only a real request decides if there is internet. */
 export function createSync(db: Store, send: Send) {
-  let state: SyncState = { stuck: false, saves: 0, saved: new Set(), versions: new Map() };
+  let state: SyncState = { stuck: false, saves: 0, saved: new Set(), versions: new Map(), marks: new Map() };
   let running: Promise<void> | null = null;
   let next: string | null = null; // the account to sync after this run
   let stopped = false;
@@ -52,7 +58,7 @@ export function createSync(db: Store, send: Send) {
     listeners.forEach((listener) => listener());
   }
 
-  /** Takes the oldest waiting work in one version, once per report, and marks it as sent. */
+  /** Takes the oldest waiting work in one version, one change per thing, and marks it as sent. */
   function takeBatch(account: string, skip: Set<string>): Promise<OutboxEntry[]> {
     return db.transaction('rw', db.outbox, async () => {
       const waiting = (await db.outbox.where('account').equals(account).sortBy('seq')).filter((e) => e.status === 'waiting');
@@ -60,7 +66,7 @@ export function createSync(db: Store, send: Send) {
       const blocked = new Set<string>();
       let versionId: number | undefined;
       for (const entry of waiting) {
-        const key = `${entry.versionId} ${placeKey(entry)}`;
+        const key = `${entry.versionId} ${entryKey(entry)}`;
         // A later change must wait for the earlier one, or it would arrive as a conflict.
         if (skip.has(entry.mutationId)) blocked.add(key);
         if (blocked.has(key) || batch.has(key) || batch.size === SYNC_BATCH) continue;
@@ -77,23 +83,30 @@ export function createSync(db: Store, send: Send) {
     return db.transaction('rw', db.outbox, db.cache, db.drafts, async () => {
       if (outcome.status === 'failed' || !(await db.outbox.get(entry.seq))) return;
       const later = (await db.outbox.where('account').equals(entry.account).toArray()).find(
-        (e) => e.seq > entry.seq && e.versionId === entry.versionId && placeKey(e) === placeKey(entry),
+        (e) => e.seq > entry.seq && e.versionId === entry.versionId && entryKey(e) === entryKey(entry),
       );
       if (outcome.status === 'saved') {
-        await updateSavedForm(entry, outcome.version, db);
-        await moveDraft(entry, outcome.version, db);
+        if (isMark(entry)) await updateSavedBoard(entry, outcome.version, db);
+        else {
+          await updateSavedForm(entry, outcome.version, db);
+          await moveDraft(entry, outcome.version, db);
+        }
       }
       if (outcome.status === 'saved' || later) await db.outbox.delete(entry.seq);
       else await db.outbox.update(entry.seq, { status: outcome.status, error: 'error' in outcome ? outcome.error : '' });
       if (!later) return;
       // The change behind it now starts from what was saved, or takes its place if nothing was.
+      if (isMark(later) || isMark(entry)) {
+        if (isMark(later) && outcome.status === 'saved') await db.outbox.put({ ...later, mark: { ...later.mark, baseVersion: outcome.version } });
+        return;
+      }
       const report =
         outcome.status === 'saved'
           ? { ...later.report, baseVersion: outcome.version }
           : entry.report.baseVersion === 0 && later.report.baseVersion === 0
             ? { ...later.report, submittedAt: entry.report.submittedAt }
             : later.report;
-      await db.outbox.update(later.seq, { report });
+      await db.outbox.put({ ...later, report });
     });
   }
 
@@ -113,17 +126,23 @@ export function createSync(db: Store, send: Send) {
       }
       const saved = new Set(state.saved);
       const versions = new Map(state.versions);
+      const marks = new Map(state.marks);
       for (const entry of batch) {
         const outcome = outcomes.get(entry.mutationId) ?? { status: 'failed', error: '' };
         if (outcome.status === 'saved') {
-          saved.add(placeKey(entry));
-          versions.set(stepKey(placeKey(entry), entry.report.baseVersion), outcome.version);
+          const key = entryKey(entry);
+          saved.add(key);
+          // A mark that went beside someone else's answer keeps its starting version, so nobody settles it unseen.
+          if (outcome.version > baseOf(entry)) {
+            versions.set(stepKey(key, baseOf(entry)), outcome.version);
+            if (isMark(entry)) marks.set(key, { status: entry.mark.status, version: outcome.version });
+          }
         }
         if (outcome.status === 'failed') skip.add(entry.mutationId);
       }
       const didSave = batch.some((e) => outcomes.get(e.mutationId)?.status === 'saved');
       // Before the entries go, so a list never shows a saved report as due.
-      if (didSave) update({ saved, versions });
+      if (didSave) update({ saved, versions, marks });
       for (const entry of batch) await finish(entry, outcomes.get(entry.mutationId) ?? { status: 'failed', error: '' });
       if (didSave) update({ saves: state.saves + 1 });
     }

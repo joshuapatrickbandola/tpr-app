@@ -1,15 +1,15 @@
 import { z } from 'zod';
+import type { MarkTutee } from './attendance.ts';
 import type { SaveReport } from './reportForm.ts';
 
 /** Each entry takes a few database requests, and the free Workers plan limits those per call. */
 export const SYNC_BATCH = 10;
 
 /** Work waiting on a device. The mutation ID lets the server recognize a retry. */
-export interface SyncEntry {
-  mutationId: string;
-  kind: 'report';
-  report: SaveReport;
-}
+export type SyncEntry = { mutationId: string } & (
+  | { kind: 'report'; report: SaveReport }
+  | { kind: 'attendance'; mark: MarkTutee }
+);
 
 /** Entries are checked one by one, so a bad one can't block the rest. */
 export const syncRequestSchema = z.object({

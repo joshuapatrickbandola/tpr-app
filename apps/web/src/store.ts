@@ -1,5 +1,5 @@
-import { emptyDraft, type ReportDraft, type SaveReport, type Subject } from '@tpr/shared';
-import { Dexie, type EntityTable, type Table } from 'dexie';
+import { emptyDraft, type MarkTutee, type ReportDraft, type SaveReport, type Subject } from '@tpr/shared';
+import { Dexie, type Table } from 'dexie';
 
 /** One report on this device. The account and version keep people and terms apart. */
 export interface Place {
@@ -19,18 +19,24 @@ export interface StoredDraft {
   answers: ReportDraft;
 }
 
-/** A submitted report that the server hasn't confirmed. */
-export interface OutboxEntry extends Place {
+/** Work the server hasn't confirmed. */
+interface Unsent {
   seq: number;
   mutationId: string;
   tuteeName: string;
-  report: SaveReport;
-  /** Only "waiting" entries get sent. The others need the tutor to look at them. */
+  /** Only "waiting" entries get sent. The others need the person to look at them. */
   status: 'waiting' | 'held' | 'conflict' | 'refused';
   error: string;
   /** Set before the first try. From then on the server may have it, even if no reply came. */
   sent: boolean;
 }
+
+export type ReportEntry = Unsent & Place & { kind?: 'report'; report: SaveReport }; // the first ones had no kind
+export type MarkEntry = Unsent & Pick<Place, 'account' | 'versionId'> & { kind: 'attendance'; mark: MarkTutee };
+export type OutboxEntry = ReportEntry | MarkEntry;
+
+export const isMark = (entry: OutboxEntry): entry is MarkEntry => entry.kind === 'attendance';
+export const isReport = (entry: OutboxEntry): entry is ReportEntry => !isMark(entry);
 
 /** What the server last answered, for opening the app with no internet. */
 export interface CachedAnswer {
@@ -45,7 +51,7 @@ const PLACE = '[account+versionId+sessionId+tuteeId+subject]';
 
 export class Store extends Dexie {
   declare drafts: Table<Place & StoredDraft>;
-  declare outbox: EntityTable<OutboxEntry, 'seq'>;
+  declare outbox: Table<OutboxEntry, number, Omit<ReportEntry, 'seq'> | Omit<MarkEntry, 'seq'>>;
   declare cache: Table<CachedAnswer>;
 
   constructor(name = 'tpr') {
@@ -62,6 +68,19 @@ export function placeKey(p: Omit<Place, 'account' | 'versionId'>): string {
   return `${p.sessionId} ${p.tuteeId} ${p.subject}`;
 }
 
+export function markKey(sessionId: number, tuteeId: string): string {
+  return `${sessionId} ${tuteeId} attendance`;
+}
+
+/** Names what an entry changes. Two entries with the same key change the same thing. */
+export function entryKey(entry: OutboxEntry): string {
+  return isMark(entry) ? markKey(entry.mark.sessionId, entry.mark.tuteeId) : placeKey(entry);
+}
+
+export function baseOf(entry: OutboxEntry): number {
+  return isMark(entry) ? entry.mark.baseVersion : entry.report.baseVersion;
+}
+
 /** The address of a report's form, in the app and on the server. */
 export function formPath(p: Omit<Place, 'account'>): string {
   return `/v/${p.versionId}/reports/${p.sessionId}/${p.tuteeId}/${p.subject}`;
@@ -76,20 +95,20 @@ export async function writeDraft(place: Place, draft: StoredDraft, db = store): 
 }
 
 /** A draft that builds on a change that was just saved now builds on the saved version. */
-export async function moveDraft(entry: OutboxEntry, version: number, db: Store): Promise<void> {
+export async function moveDraft(entry: ReportEntry, version: number, db: Store): Promise<void> {
   const draft = await db.drafts.get(keyOf(entry));
   if (draft?.baseVersion === entry.report.baseVersion) await db.drafts.update(keyOf(entry), { baseVersion: version });
 }
 
 /** What this device has for a report: answers not submitted yet, and the last submitted ones still in the outbox. */
-export async function readLocal(place: Place, db = store): Promise<{ draft?: StoredDraft; entry?: OutboxEntry }> {
+export async function readLocal(place: Place, db = store): Promise<{ draft?: StoredDraft; entry?: ReportEntry }> {
   const [draft, entries] = await Promise.all([db.drafts.get(keyOf(place)), entriesFor(place, db)]);
   const entry = entries.at(-1);
   return { ...(draft && { draft }), ...(entry && { entry }) };
 }
 
-function entriesFor(place: Place, db: Store): Promise<OutboxEntry[]> {
-  return db.outbox.where(PLACE).equals(keyOf(place)).sortBy('seq');
+async function entriesFor(place: Place, db: Store): Promise<ReportEntry[]> {
+  return (await db.outbox.where(PLACE).equals(keyOf(place)).sortBy('seq')).filter(isReport);
 }
 
 /** Forgets the draft and any submitted answers for this report that haven't been saved. */
@@ -114,6 +133,7 @@ export async function submitReport(place: Place, tuteeName: string, report: Save
     await db.outbox.bulkDelete(earlier.filter((e) => !(e.status === 'waiting' && e.sent)).map((e) => e.seq));
     await db.outbox.add({
       ...place,
+      kind: 'report',
       mutationId: crypto.randomUUID(),
       tuteeName,
       report: keepsTime ? { ...report, submittedAt: first.submittedAt } : report,
@@ -122,5 +142,32 @@ export async function submitReport(place: Place, tuteeName: string, report: Save
       sent: false,
     });
     await db.drafts.delete(keyOf(place));
+  });
+}
+
+/** Puts marks in the outbox, all or none. A newer mark replaces an older one the server can't have yet. */
+export async function submitMarks(
+  place: Pick<Place, 'account' | 'versionId'>,
+  marks: { name: string; mark: MarkTutee }[],
+  db = store,
+): Promise<void> {
+  await db.transaction('rw', db.outbox, async () => {
+    const keys = new Set(marks.map(({ mark }) => markKey(mark.sessionId, mark.tuteeId)));
+    const old = (await db.outbox.where('account').equals(place.account).toArray()).filter(
+      (e) => e.versionId === place.versionId && keys.has(entryKey(e)) && !(e.status === 'waiting' && e.sent),
+    );
+    await db.outbox.bulkDelete(old.map((e) => e.seq));
+    await db.outbox.bulkAdd(
+      marks.map(({ name, mark }) => ({
+        ...place,
+        kind: 'attendance' as const,
+        mutationId: crypto.randomUUID(),
+        tuteeName: name,
+        mark,
+        status: 'waiting' as const,
+        error: '',
+        sent: false,
+      })),
+    );
   });
 }

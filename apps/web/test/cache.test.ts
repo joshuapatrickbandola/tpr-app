@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ApiError } from '../src/api';
 import { keepOnly, load, prepareSession, recall, remember, sessionPath, updateSavedForm, type Answer, type CacheKey } from '../src/cache';
-import { formPath, Store, type OutboxEntry } from '../src/store';
+import { formPath, Store, type ReportEntry } from '../src/store';
 
 const ME = 'sample.tutor@student.ateneo.edu';
 const place = { account: ME, versionId: 1 };
@@ -91,7 +91,7 @@ it('puts a saved report into its saved form', async () => {
   const entry = {
     ...place, sessionId: 7, tuteeId: 'a', subject: 'math',
     report: { id: 'r', sessionId: 7, tuteeId: 'a', subject: 'math', notes: 'Sample.', submittedAt: '2027-01-17T02:00:00.000Z', baseVersion: 0 },
-  } as OutboxEntry;
+  } as ReportEntry;
   await updateSavedForm(entry, 1, db); // nothing saved yet, so nothing happens
   expect(await paths()).toEqual([]);
   await remember({ ...place, path: form('a') }, { session: list([]).sessions[0], report: null }, db);
@@ -105,7 +105,7 @@ it("deletes copies from other accounts and versions, but never unsent work", asy
   await remember(key, 1, db);
   await remember({ ...key, versionId: 2 }, 2, db);
   await remember({ ...key, account: 'sample.other@student.ateneo.edu' }, 3, db);
-  await db.outbox.add({ ...place, versionId: 2 } as OutboxEntry);
+  await db.outbox.add({ ...place, versionId: 2 } as ReportEntry);
   await keepOnly(ME, [1], db);
   expect((await db.cache.toArray()).map((row) => row.data)).toEqual([1]);
   expect(await db.outbox.count()).toBe(1);

@@ -1,5 +1,6 @@
 // The .ts endings let Node run these files directly in the database scripts.
 export * from './access.ts';
+export * from './attendance.ts';
 export * from './auth.ts';
 export * from './email.ts';
 export * from './join.ts';

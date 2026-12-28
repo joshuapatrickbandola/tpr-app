@@ -102,7 +102,7 @@ h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
 .content { display: grid; flex: 1; align-content: start; gap: 20px; width: 100%; max-width: none; margin: 0; padding: 8px 22px 28px; }
 
 .switch { display: flex; padding: 8px 22px 0; }
-.switch button {
+.switch button, .seg button {
   flex: 1;
   min-height: 44px;
   border-bottom: 0.5px solid var(--divider);
@@ -112,7 +112,7 @@ h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
   font-size: 12px;
   font-weight: 300;
 }
-.switch button[aria-pressed='true'] { box-shadow: inset 0 -2px var(--black-1); color: var(--black-1); font-weight: 600; }
+.switch button[aria-pressed='true'], .seg button[aria-pressed='true'] { box-shadow: inset 0 -2px var(--black-1); color: var(--black-1); font-weight: 600; }
 
 /* The select covers the text, so the whole line opens it. */
 .session { position: relative; display: inline-flex; align-items: center; gap: 6px; }
@@ -249,3 +249,25 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .compare dl > dt { color: var(--black-1); font-weight: 600; }
 ol { display: grid; gap: 4px; margin: 0; padding-left: 20px; }
 section ol { margin-bottom: 8px; }
+
+/* Attendance */
+.seg { display: flex; }
+.seg button { padding: 4px 6px; font-size: 14px; }
+.group { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 2px; }
+.group span { color: var(--black-3); font-size: 12px; font-weight: 300; }
+.marks { display: flex; flex: none; gap: 4px; }
+.marks button {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0.75px solid var(--black-4);
+  background: none;
+  color: var(--black-1);
+  font-size: 12px;
+  font-weight: 400;
+}
+.marks button[aria-pressed='true'] { border-color: var(--black-1); background: var(--black-1); color: var(--white-1); }
+.disputed { flex-wrap: wrap; background: var(--note); }
+.disputed .grow { flex-basis: 100%; }
+/* As many groups side by side as fit, so a laptop shows three. */
+.tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; gap: 22px 32px; }
+.app:has(.tables) { max-width: 1160px; }
