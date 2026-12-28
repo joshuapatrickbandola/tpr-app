@@ -1,6 +1,8 @@
 import type { Me } from '@tpr/shared';
 import { Link } from 'react-router';
+import { InstallSection } from './install';
 import { WaitingBar } from './Outbox';
+import { SignOut } from './SignOut';
 
 function roleName({ division, staffKind, readOnly }: Me['versions'][number]): string {
   return `${division ? `${division} ${staffKind}` : 'Tutor'}${readOnly ? ', read only' : ''}`;
@@ -33,12 +35,11 @@ export function Account({ me, error, onSignOut }: { me: Me; error: string; onSig
         <Link to="/join" className="plain">
           Join another version
         </Link>
+        <InstallSection />
         <p role="alert" className="error">
           {error}
         </p>
-        <button type="button" className="alt" onClick={onSignOut}>
-          Sign out
-        </button>
+        <SignOut account={me.email} onSignOut={onSignOut} />
       </main>
     </div>
   );

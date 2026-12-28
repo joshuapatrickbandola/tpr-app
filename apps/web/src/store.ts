@@ -75,6 +75,12 @@ export async function writeDraft(place: Place, draft: StoredDraft, db = store): 
   await db.drafts.put({ ...place, ...draft });
 }
 
+/** A draft that builds on a change that was just saved now builds on the saved version. */
+export async function moveDraft(entry: OutboxEntry, version: number, db: Store): Promise<void> {
+  const draft = await db.drafts.get(keyOf(entry));
+  if (draft?.baseVersion === entry.report.baseVersion) await db.drafts.update(keyOf(entry), { baseVersion: version });
+}
+
 /** What this device has for a report: answers not submitted yet, and the last submitted ones still in the outbox. */
 export async function readLocal(place: Place, db = store): Promise<{ draft?: StoredDraft; entry?: OutboxEntry }> {
   const [draft, entries] = await Promise.all([db.drafts.get(keyOf(place)), entriesFor(place, db)]);

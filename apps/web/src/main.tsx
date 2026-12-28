@@ -4,6 +4,7 @@ import '@fontsource/aileron/600.css';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router';
 import { App } from './App';
+import './install';
 import './style.css';
 
 if ('serviceWorker' in navigator) {

@@ -5,6 +5,7 @@ import { get } from './api';
 import arrow from './assets/dropdown-arrow.svg';
 import { prepareSession, sessionPath, timesOf } from './cache';
 import { groupCode, longDate, SENT, SUBJECTS, TIERS } from './labels';
+import { InstallHint } from './install';
 import { Problems, useOutbox } from './Outbox';
 import { Loading, Screen } from './Screen';
 import { placeKey } from './store';
@@ -55,6 +56,7 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
         </p>
       )}
       <Problems entries={outbox} />
+      <InstallHint />
     </>
   );
 

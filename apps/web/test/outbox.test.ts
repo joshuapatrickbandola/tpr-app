@@ -3,7 +3,7 @@ import type { SaveReport, SyncOutcome, SyncResponse } from '@tpr/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api';
 import { newDraft, readLocal, Store, submitReport, writeDraft, type OutboxEntry, type Place } from '../src/store';
-import { createSync } from '../src/sync';
+import { createSync, newestOwn } from '../src/sync';
 
 const ME = 'sample.tutor@student.ateneo.edu';
 const place = (n: number, changes: Partial<Place> = {}): Place => ({
@@ -126,6 +126,19 @@ it('saves a change made after a lost reply without a conflict', async () => {
   expect(await waiting()).toEqual([]);
   expect(server.versions.get('tutee-1')).toBe(2);
   expect(server.batches.at(-1)![0]!.report).toMatchObject({ ready: 'review', baseVersion: 1 });
+});
+
+it('lets a tutor keep editing while the report before it sends', async () => {
+  await submit(1);
+  const draft = { ...newDraft(), baseVersion: 0 };
+  await writeDraft(place(1), draft, db);
+  await sync.syncNow(ME);
+  expect((await readLocal(place(1), db)).draft?.baseVersion).toBe(1); // for a form opened later
+  const baseVersion = newestOwn(sync.getState(), '7 tutee-1 math', 0); // for the one still open
+  await submit(1, { baseVersion, ready: 'no' });
+  await sync.syncNow(ME);
+  expect(await waiting()).toEqual([]);
+  expect(newestOwn(sync.getState(), '7 tutee-1 math', 0)).toBe(2);
 });
 
 it("doesn't let one failing report hold up the others", async () => {

@@ -21,12 +21,13 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { timesOf } from './cache';
+import { ChooseVersion } from './ChooseVersion';
 import { numbered, PickAny, PickOne } from './Choices';
 import { groupCode, lessonName, longDate, SUBJECTS, TIERS } from './labels';
 import { ReportDetail } from './ReportDetail';
 import { Loading, Screen } from './Screen';
-import { forget, newDraft, readLocal, submitReport, writeDraft, type OutboxEntry, type Place, type StoredDraft } from './store';
-import { sync } from './sync';
+import { forget, newDraft, placeKey, readLocal, submitReport, writeDraft, type OutboxEntry, type Place, type StoredDraft } from './store';
+import { newestOwn, sync, useSync } from './sync';
 import { useLoad } from './useLoad';
 
 interface Props {
@@ -87,7 +88,7 @@ export function ReportScreen({ account, versionId, tutorView }: Props) {
       )}
       {editing === 'not_yet' && <p>You can send this report from {longDate(session.heldOn)}.</p>}
       {editing === 'open' && form.lesson && (
-        <Form form={form} lesson={form.lesson} place={place} back={back} />
+        <Form form={form} lesson={form.lesson} place={place} back={back} isCopy={saved} />
       )}
     </Screen>
   );
@@ -95,6 +96,8 @@ export function ReportScreen({ account, versionId, tutorView }: Props) {
 
 interface Local {
   start: StoredDraft;
+  /** The start is a draft that was never submitted. */
+  isDraft: boolean;
   /** A submitted report that isn't saved on the server yet. */
   entry?: OutboxEntry;
   copyFrom: { tuteeId: string; firstName: string; subject: Subject; activityIds: number[] }[];
@@ -113,6 +116,7 @@ async function loadLocal(form: ReportForm, place: Place): Promise<Local> {
   );
   return {
     start: draft ?? (entry ? draftOf(entry.report) : savedDraft(form)),
+    isDraft: draft !== undefined,
     ...(entry && { entry }),
     copyFrom: others.filter((other) => other.activityIds.length > 0).slice(0, 3),
   };
@@ -137,16 +141,19 @@ interface FormProps {
   lesson: NonNullable<ReportForm['lesson']>;
   place: Place;
   back: string;
+  /** The form came from this device, so the saved report may be newer than it says. */
+  isCopy: boolean;
 }
 
 /** Waits for what this device has, so the form never starts from the wrong answers. */
 function Form(props: FormProps) {
-  const { form, place } = props;
+  const { form, place, isCopy } = props;
   const [local, setLocal] = useState<Local>();
+  const [replacing, setReplacing] = useState(false);
   useEffect(() => {
     // Storage can be blocked. The form still works then, but can't keep anything.
     void loadLocal(form, place)
-      .catch(() => ({ start: savedDraft(form), copyFrom: [] }))
+      .catch(() => ({ start: savedDraft(form), isDraft: false, copyFrom: [] }))
       .then(setLocal);
     // `place` is rebuilt on every render but always means the same report as `form`.
   }, [form]);
@@ -164,10 +171,36 @@ function Form(props: FormProps) {
       </>
     );
   }
-  return <Answers {...props} local={local} />;
+
+  // A waiting entry isn't a second version. The server just hasn't confirmed it.
+  const isSecond = local.isDraft || entry?.status !== 'waiting';
+  if (form.report && isSecond && local.start.baseVersion < form.report.version) {
+    const { version } = form.report;
+    return (
+      <ChooseVersion
+        form={form}
+        saved={form.report}
+        mine={local.start.answers}
+        onKeepSaved={() => {
+          void forget(place);
+          setLocal({ start: savedDraft(form), isDraft: false, copyFrom: local.copyFrom });
+        }}
+        onKeepMine={() => {
+          const start = { ...local.start, baseVersion: version };
+          void writeDraft(place, start);
+          setReplacing(true);
+          setLocal({ ...local, start, isDraft: true });
+        }}
+      />
+    );
+  }
+  if (entry?.status === 'conflict' && isCopy && !local.isDraft) {
+    return <p>This report was changed somewhere else. Connect to the internet and open it again to compare the two.</p>;
+  }
+  return <Answers {...props} local={local} replacing={replacing} />;
 }
 
-function Answers({ form, lesson, place, back, local }: FormProps & { local: Local }) {
+function Answers({ form, lesson, place, back, local, replacing }: FormProps & { local: Local; replacing: boolean }) {
   const navigate = useNavigate();
   const [draft, setDraft] = useState(local.start);
   const [touched, setTouched] = useState(false);
@@ -177,12 +210,11 @@ function Answers({ form, lesson, place, back, local }: FormProps & { local: Loca
   const errorRef = useRef<HTMLParagraphElement>(null);
   const { answers } = draft;
   const { tutee, report } = form;
-  const savedVersion = report?.version ?? 0;
-  const outdated = draft.baseVersion !== savedVersion;
+  const baseVersion = newestOwn(useSync(), placeKey(place), draft.baseVersion);
 
   useEffect(() => {
-    if (touched) writeDraft(place, draft).then(() => setKept(true), () => setKept(false));
-  }, [draft, touched]);
+    if (touched) writeDraft(place, { ...draft, baseVersion }).then(() => setKept(true), () => setKept(false));
+  }, [draft, touched, baseVersion]);
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'center' });
   }, [error]);
@@ -198,12 +230,6 @@ function Answers({ form, lesson, place, back, local }: FormProps & { local: Loca
       .filter((o) => o.question === question)
       .map((o) => ({ id: o.id, label: o.label, disabled: o.needsAssignments && !tutee.assignmentsAllowed }));
   const pickAny = (question: Question) => ({ options: choices(question), picked: answers.optionIds, onToggle: toggle });
-
-  function startFromSaved() {
-    void forget(place);
-    setTouched(false);
-    setDraft(savedDraft(form));
-  }
 
   async function submit() {
     const missing = missingAnswers(answers, form.options);
@@ -222,7 +248,7 @@ function Answers({ form, lesson, place, back, local }: FormProps & { local: Loca
         sessionId: form.session.id,
         tuteeId: tutee.id,
         subject: form.subject,
-        baseVersion: savedVersion,
+        baseVersion,
         openedAt: draft.openedAt,
         submittedAt: new Date().toISOString(),
       });
@@ -253,13 +279,10 @@ function Answers({ form, lesson, place, back, local }: FormProps & { local: Loca
 
   return (
     <>
-      {outdated && (
+      {replacing && (
         <div className="callout">
-          <b>This report changed after you started</b>
-          <span>Your unsent answers are below. Sending them replaces the saved report.</span>
-          <button type="button" className="plain" onClick={startFromSaved}>
-            Use the saved report instead
-          </button>
+          <b>Check your answers, then save</b>
+          <span>They replace the saved report once you tap Save changes.</span>
         </div>
       )}
       {form.lastPlan.length > 0 && (

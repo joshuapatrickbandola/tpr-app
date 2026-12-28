@@ -2,7 +2,7 @@ import { SYNC_BATCH, syncResponseSchema, type SyncOutcome, type SyncRequest, typ
 import { useSyncExternalStore } from 'react';
 import { ApiError, post } from './api';
 import { updateSavedForm } from './cache';
-import { placeKey, store, type OutboxEntry, type Store } from './store';
+import { moveDraft, placeKey, store, type OutboxEntry, type Store } from './store';
 
 const WAITS = [5, 15, 60, 300]; // seconds before trying again
 
@@ -13,6 +13,17 @@ export interface SyncState {
   saves: number;
   /** Reports saved since the app opened. */
   saved: ReadonlySet<string>;
+  /** What each saved change turned its starting version into. */
+  versions: ReadonlyMap<string, number>;
+}
+
+const stepKey = (report: string, version: number) => `${report} ${version}`;
+
+/** The version to build on now, if this device's own change was saved while the form was open. */
+export function newestOwn({ versions }: Pick<SyncState, 'versions'>, report: string, version: number): number {
+  let newest = version;
+  for (let next = versions.get(stepKey(report, newest)); next !== undefined; next = versions.get(stepKey(report, newest))) newest = next;
+  return newest;
 }
 
 type Send = (versionId: number, entries: OutboxEntry[]) => Promise<SyncResponse>;
@@ -28,7 +39,7 @@ const sendToServer: Send = (versionId, entries) => {
 
 /** Sends one account's waiting work. Only a real request decides if there is internet. */
 export function createSync(db: Store, send: Send) {
-  let state: SyncState = { stuck: false, saves: 0, saved: new Set() };
+  let state: SyncState = { stuck: false, saves: 0, saved: new Set(), versions: new Map() };
   let running: Promise<void> | null = null;
   let next: string | null = null; // the account to sync after this run
   let stopped = false;
@@ -63,12 +74,15 @@ export function createSync(db: Store, send: Send) {
   }
 
   function finish(entry: OutboxEntry, outcome: SyncOutcome): Promise<void> {
-    return db.transaction('rw', db.outbox, db.cache, async () => {
+    return db.transaction('rw', db.outbox, db.cache, db.drafts, async () => {
       if (outcome.status === 'failed' || !(await db.outbox.get(entry.seq))) return;
       const later = (await db.outbox.where('account').equals(entry.account).toArray()).find(
         (e) => e.seq > entry.seq && e.versionId === entry.versionId && placeKey(e) === placeKey(entry),
       );
-      if (outcome.status === 'saved') await updateSavedForm(entry, outcome.version, db);
+      if (outcome.status === 'saved') {
+        await updateSavedForm(entry, outcome.version, db);
+        await moveDraft(entry, outcome.version, db);
+      }
       if (outcome.status === 'saved' || later) await db.outbox.delete(entry.seq);
       else await db.outbox.update(entry.seq, { status: outcome.status, error: 'error' in outcome ? outcome.error : '' });
       if (!later) return;
@@ -98,14 +112,18 @@ export function createSync(db: Store, send: Send) {
         outcomes = new Map(batch.map((e) => [e.mutationId, { status: 'refused', error: "You don't have access to this version." }]));
       }
       const saved = new Set(state.saved);
+      const versions = new Map(state.versions);
       for (const entry of batch) {
         const outcome = outcomes.get(entry.mutationId) ?? { status: 'failed', error: '' };
-        if (outcome.status === 'saved') saved.add(placeKey(entry));
+        if (outcome.status === 'saved') {
+          saved.add(placeKey(entry));
+          versions.set(stepKey(placeKey(entry), entry.report.baseVersion), outcome.version);
+        }
         if (outcome.status === 'failed') skip.add(entry.mutationId);
       }
       const didSave = batch.some((e) => outcomes.get(e.mutationId)?.status === 'saved');
       // Before the entries go, so a list never shows a saved report as due.
-      if (didSave) update({ saved });
+      if (didSave) update({ saved, versions });
       for (const entry of batch) await finish(entry, outcomes.get(entry.mutationId) ?? { status: 'failed', error: '' });
       if (didSave) update({ saves: state.saves + 1 });
     }

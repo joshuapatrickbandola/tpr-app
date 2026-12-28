@@ -6,6 +6,7 @@ import { ApiError, connection, messageOf, send } from './api';
 import { clearCopies, keepOnly, load as loadSaved, ME } from './cache';
 import { Join } from './Join';
 import { SignIn } from './SignIn';
+import { SignOut } from './SignOut';
 import { sync } from './sync';
 import { VersionApp } from './VersionApp';
 
@@ -89,9 +90,7 @@ export function App() {
             {error}
           </p>
           <span className="mute">{me.email}</span>
-          <button type="button" className="plain" onClick={() => void signOut()}>
-            Sign out
-          </button>
+          <SignOut account={me.email} onSignOut={() => void signOut()} />
         </footer>
       </>
     );
