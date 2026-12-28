@@ -129,11 +129,8 @@ describe('versions in GET /me', () => {
   });
 
   it('uses the role from each version', async () => {
-    // Tutor 1 was last term's ERDA deputy. Tutor 4 was a tutor in both.
-    expect(await names(TUTORS[0]!.email)).toEqual([
-      [OPEN_VERSION, null, false],
-      [CLOSED_VERSION, 'ERDA', true],
-    ]);
+    // Tutor 1 was last term's ERDA deputy, and can't read that version now. Tutor 4 was a tutor in both.
+    expect(await names(TUTORS[0]!.email)).toEqual([[OPEN_VERSION, null, false]]);
     expect(await names(TUTORS[3]!.email)).toEqual([[OPEN_VERSION, null, false]]);
   });
 });

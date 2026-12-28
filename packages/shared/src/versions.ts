@@ -30,7 +30,7 @@ export function isOpenErdaDeputy(status: VersionStatus, member: Membership | nul
  * Decides whether a person can enter a version, and as what. Null means no access.
  * - Open: people on the list who have joined.
  * - Draft: ERDA on its list only.
- * - Closed: read-only, for its own ERDA and for the ERDA deputy of any open version.
+ * - Closed: read-only, for the ERDA deputy of any open version. Its own past ERDA loses access.
  */
 export function versionRole(
   status: VersionStatus,
@@ -40,6 +40,5 @@ export function versionRole(
   const role = member && { division: member.division, staffKind: member.staffKind };
   if (status === 'open') return role && member.joined ? { ...role, readOnly: false } : null;
   if (status === 'draft') return role?.division === 'ERDA' ? { ...role, readOnly: false } : null;
-  if (role?.division === 'ERDA' && member?.joined) return { ...role, readOnly: true };
   return erdaDeputyOfAnOpenVersion ? { division: 'ERDA', staffKind: 'deputy', readOnly: true } : null;
 }

@@ -12,18 +12,31 @@ interface Row {
   staff_kind: StaffKind | null;
 }
 
-/** Who this is, and only the versions they can enter now. */
+/** The versions a person can enter now, with their role in each. Looked up again on every request. */
+export async function listVersions(db: Database, userId: string): Promise<Me['versions']> {
+  const rows = await select<Row>(
+    db,
+    `SELECT v.id, v.name, v.status, m.user_id IS NOT NULL AS listed, m.joined_at IS NOT NULL AS joined,
+            m.division, m.staff_kind
+     FROM versions v
+     LEFT JOIN version_members m ON m.version_id = v.id AND m.user_id = $1 AND m.removed_at IS NULL
+     ORDER BY v.status = 'open' DESC, v.starts_on DESC`,
+    [userId],
+  );
+  const versions = rows.map((row) => ({
+    row,
+    member: row.listed ? { division: row.division, staffKind: row.staff_kind, joined: row.joined } : null,
+  }));
+  const currentErdaDeputy = versions.some(({ row, member }) => isOpenErdaDeputy(row.status, member));
+  return versions.flatMap(({ row, member }) => {
+    const role = versionRole(row.status, member, currentErdaDeputy);
+    return role ? [{ id: row.id, name: row.name, status: row.status, ...role }] : [];
+  });
+}
+
 export async function describeMe(db: Database, user: User): Promise<Me> {
-  const [rows, waiting] = await Promise.all([
-    select<Row>(
-      db,
-      `SELECT v.id, v.name, v.status, m.user_id IS NOT NULL AS listed, m.joined_at IS NOT NULL AS joined,
-              m.division, m.staff_kind
-       FROM versions v
-       LEFT JOIN version_members m ON m.version_id = v.id AND m.user_id = $1 AND m.removed_at IS NULL
-       ORDER BY v.status = 'open' DESC, v.starts_on DESC`,
-      [user.id],
-    ),
+  const [versions, waiting] = await Promise.all([
+    listVersions(db, user.id),
     select<{ name: string }>(
       db,
       `SELECT v.name FROM join_requests r JOIN versions v ON v.id = r.version_id
@@ -31,18 +44,5 @@ export async function describeMe(db: Database, user: User): Promise<Me> {
       [user.id],
     ),
   ]);
-  const versions = rows.map((row) => ({
-    row,
-    member: row.listed ? { division: row.division, staffKind: row.staff_kind, joined: row.joined } : null,
-  }));
-  const currentErdaDeputy = versions.some(({ row, member }) => isOpenErdaDeputy(row.status, member));
-  return {
-    email: user.email,
-    name: user.name,
-    versions: versions.flatMap(({ row, member }) => {
-      const role = versionRole(row.status, member, currentErdaDeputy);
-      return role ? [{ id: row.id, name: row.name, status: row.status, ...role }] : [];
-    }),
-    waiting: waiting.map((w) => w.name),
-  };
+  return { email: user.email, name: user.name, versions, waiting: waiting.map((w) => w.name) };
 }

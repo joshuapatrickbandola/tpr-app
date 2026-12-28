@@ -26,7 +26,8 @@ export async function createTestApi() {
       },
       env,
     );
-  const get = (path: string, cookie = '') => app.request(`/api${path}`, { headers: { Cookie: cookie } }, env);
+  const get = (path: string, cookie = '', headers: Record<string, string> = {}) =>
+    app.request(`/api${path}`, { headers: { Cookie: cookie, ...headers } }, env);
 
   async function start() {
     const res = await get('/auth/google/start');

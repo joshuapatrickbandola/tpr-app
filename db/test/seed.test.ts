@@ -98,6 +98,17 @@ describe('test role', () => {
     for (const role of ROLE_NAMES) await setRole(db, EMAIL, role);
   });
 
+  it('takes over Sample Tutor 1’s tutees, and gives them back', async () => {
+    const taught = (email: string) => count(`assignments JOIN users ON id = tutor_id WHERE email = '${email}'`);
+    await setRole(db, EMAIL, 'none');
+    const before = await taught('sample.tutor001@student.ateneo.edu');
+    await setRole(db, EMAIL, 'tutor');
+    expect(await taught('sample.me@student.ateneo.edu')).toBe(before);
+    expect(await taught('sample.tutor001@student.ateneo.edu')).toBe(0);
+    await setRole(db, EMAIL, 'none');
+    expect(await taught('sample.tutor001@student.ateneo.edu')).toBe(before);
+  });
+
   it('refuses unknown roles, a missing email and a database without the sample data', async () => {
     await expect(setRole(db, EMAIL, 'admin')).rejects.toThrow('Choose one of');
     await expect(setRole(db, '', 'tutor')).rejects.toThrow('MY_EMAIL');

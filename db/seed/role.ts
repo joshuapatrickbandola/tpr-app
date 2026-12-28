@@ -1,4 +1,4 @@
-import { STAFF } from './people.ts';
+import { STAFF, TUTORS } from './people.ts';
 import { OPEN_VERSION, type Database } from './seed.ts';
 
 const ROLES: Record<string, { division: string | null; kind: string | null }> = {
@@ -14,7 +14,8 @@ export const ROLE_NAMES = [...Object.keys(ROLES), 'none'];
 
 /**
  * For testing with sample data only: gives one account a role in the sample version.
- * "none" takes it off the list, to see what an unlisted person sees.
+ * It also takes over Sample Tutor 1's tutees, so there is something to see as a tutor.
+ * "none" gives them back and takes it off the list, to see what an unlisted person sees.
  */
 export async function setRole(db: Database, rawEmail: string, name: string): Promise<void> {
   if (!ROLE_NAMES.includes(name)) throw new Error(`Choose one of: ${ROLE_NAMES.join(', ')}`);
@@ -30,6 +31,7 @@ export async function setRole(db: Database, rawEmail: string, name: string): Pro
 
   const role = ROLES[name];
   if (!role) {
+    await moveTutees(db, version.id, email, TUTORS[0]!.email);
     await db.query(
       'DELETE FROM version_members WHERE version_id = $1 AND user_id = (SELECT id FROM users WHERE email = $2)',
       [version.id, email],
@@ -46,5 +48,18 @@ export async function setRole(db: Database, rawEmail: string, name: string): Pro
      ON CONFLICT (version_id, user_id)
      DO UPDATE SET division = excluded.division, staff_kind = excluded.staff_kind, removed_at = NULL`,
     [version.id, email, role.division, role.kind],
+  );
+  await moveTutees(db, version.id, TUTORS[0]!.email, email);
+}
+
+/** Assignments with a report are locked, so they stay. */
+async function moveTutees(db: Database, versionId: number, from: string, to: string): Promise<void> {
+  await db.query(
+    `UPDATE assignments a SET tutor_id = new_tutor.id
+     FROM users old_tutor, users new_tutor, sessions s JOIN rounds r ON r.id = s.round_id
+     WHERE old_tutor.email = $2 AND new_tutor.email = $3 AND a.tutor_id = old_tutor.id
+       AND s.id = a.session_id AND r.version_id = $1
+       AND NOT EXISTS (SELECT FROM reports p WHERE (p.session_id, p.tutee_id, p.subject) = (a.session_id, a.tutee_id, a.subject))`,
+    [versionId, from, to],
   );
 }

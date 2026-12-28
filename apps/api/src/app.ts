@@ -1,4 +1,4 @@
-import { googleSignInSchema, joinRequestSchema, joinSchema, type SignInStart } from '@tpr/shared';
+import { actorFor, googleSignInSchema, joinRequestSchema, joinSchema, type SignInStart } from '@tpr/shared';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
@@ -7,7 +7,8 @@ import { verifyGoogleSignIn } from './auth';
 import type { Database } from './database';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
-import { describeMe } from './me';
+import { describeMe, listVersions } from './me';
+import { getTutee, listTutees, openPrivateDetails, type Access } from './tutees';
 
 export interface Env {
   GOOGLE_CLIENT_ID?: string;
@@ -17,11 +18,13 @@ export interface Env {
 
 interface AppEnv {
   Bindings: Env;
-  Variables: { db: Database; user: User };
+  Variables: { db: Database; user: User; access: Access };
 }
 
 const NONCE_COOKIE = 'tpr_nonce';
 const NONCE_SECONDS = 60 * 60;
+const NOT_FOUND = { error: 'Not found.' };
+const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 const TRY_AGAIN = "Sign-in didn't work. Please try again.";
 const CODE_ERRORS = {
   wrong: { status: 404, error: "That code doesn't match an open version. Check it with your ERDA." },
@@ -119,6 +122,35 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     if (entry.result === 'not_listed') await askToJoin(db, user.id, check.version.id, body.data.role);
     return c.json(entry);
   });
+
+  // Everything inside a version. The role is checked here on every request, from the database.
+  // Staff send "X-View: tutor" to act as a tutor. It can only lower their access.
+  const version = new Hono<AppEnv>();
+  version.use(signedIn, async (c, next) => {
+    const { db, user } = c.var;
+    const versionId = Number(c.req.param('versionId'));
+    const role = (await listVersions(db, user.id)).find((v) => v.id === versionId);
+    const actor = role && actorFor(role, c.req.header('X-View') === 'tutor');
+    if (!actor) return c.json(NOT_FOUND, 404);
+    c.set('access', { versionId, userId: user.id, actor });
+    return next();
+  });
+
+  version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));
+
+  // A tutee this person can't see gets the same answer as one who doesn't exist.
+  version.get(`/tutees/:id{${UUID}}`, async (c) => {
+    const tutee = await getTutee(c.var.db, c.var.access, c.req.param('id').toLowerCase());
+    return tutee ? c.json(tutee) : c.json(NOT_FOUND, 404);
+  });
+
+  version.get(`/tutees/:id{${UUID}}/private`, async (c) => {
+    const details = await openPrivateDetails(c.var.db, c.var.access, c.req.param('id').toLowerCase());
+    return details ? c.json(details) : c.json(NOT_FOUND, 404);
+  });
+
+  app.route('/v/:versionId{[0-9]{1,9}}', version);
+  app.notFound((c) => c.json(NOT_FOUND, 404));
 
   return app;
 }

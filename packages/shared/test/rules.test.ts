@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cohortOf, sessionDeadlines, slotOf, standardPath, tableOf, tiersFor } from '../src/index.ts';
+import { cohortOf, currentSession, sessionDeadlines, slotOf, standardPath, tableOf, tiersFor } from '../src/index.ts';
 
 describe('schedule', () => {
   it('puts groups 1 to 3 in cohort A and 4 to 6 in cohort B', () => {
@@ -13,6 +13,16 @@ describe('schedule', () => {
 
   it('pairs groups 1 and 4, 2 and 5, and 3 and 6 at a table', () => {
     expect([1, 2, 3, 4, 5, 6].map(tableOf)).toEqual([1, 2, 3, 1, 2, 3]);
+  });
+
+  it('keeps a session current through Monday, then moves to the next', () => {
+    const sessions = ['2027-01-23', '2027-01-09', '2027-01-16'].map((heldOn) => ({ heldOn, ...sessionDeadlines(heldOn) }));
+    const at = (time: string) => currentSession(sessions, new Date(`${time}+08:00`))?.heldOn;
+    expect(at('2027-01-16T10:00:00')).toBe('2027-01-16');
+    expect(at('2027-01-18T23:59:00')).toBe('2027-01-16');
+    expect(at('2027-01-19T00:00:00')).toBe('2027-01-23');
+    expect(at('2027-03-01T00:00:00')).toBe('2027-01-23');
+    expect(currentSession([], new Date())).toBeNull();
   });
 
   it('ends Saturday and Monday at midnight in Manila', () => {

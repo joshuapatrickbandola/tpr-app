@@ -12,12 +12,12 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path: string, body?: unknown): Promise<Response> {
+async function request(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, body === undefined ? {} : {
+    res = await fetch(`/api${path}`, body === undefined ? { headers } : {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
   } catch {
@@ -28,8 +28,10 @@ async function request(path: string, body?: unknown): Promise<Response> {
   throw new ApiError(problem.success ? problem.data.error : OFFLINE, res.status);
 }
 
-export async function get<T>(path: string, schema: ZodType<T>): Promise<T> {
-  return schema.parse(await (await request(path)).json());
+/** `tutorView` asks the server to treat staff as a tutor. */
+export async function get<T>(path: string, schema: ZodType<T>, tutorView = false): Promise<T> {
+  const headers: Record<string, string> = tutorView ? { 'X-View': 'tutor' } : {};
+  return schema.parse(await (await request(path, undefined, headers)).json());
 }
 
 export async function post<T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> {

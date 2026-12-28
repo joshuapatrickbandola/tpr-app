@@ -24,9 +24,8 @@ describe('versionRole', () => {
     for (const member of [tutor, dee, null]) expect(versionRole('draft', member, false)).toBeNull();
   });
 
-  it('makes a closed version read-only, for its ERDA and the ERDA deputy of an open version', () => {
-    expect(versionRole('closed', erdaPool, false)).toEqual({ division: 'ERDA', staffKind: 'pool', readOnly: true });
-    for (const member of [tutor, dee, null]) {
+  it('makes a closed version read-only, and only for the ERDA deputy of an open version', () => {
+    for (const member of [tutor, dee, erda, erdaPool, null]) {
       expect(versionRole('closed', member, false)).toBeNull();
       expect(versionRole('closed', member, true)).toEqual({ division: 'ERDA', staffKind: 'deputy', readOnly: true });
     }
