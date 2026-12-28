@@ -7,7 +7,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p .",
     "seed": "node --env-file=../apps/api/.dev.vars seed/run.ts seed",
-    "role": "node --env-file=../apps/api/.dev.vars seed/run.ts role"
+    "role": "node --env-file=../apps/api/.dev.vars seed/run.ts role",
+    "day": "node --env-file=../apps/api/.dev.vars seed/run.ts day"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",

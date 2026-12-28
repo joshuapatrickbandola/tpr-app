@@ -1,5 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DAY_NAMES, setDay } from '../seed/day.ts';
 import { ROLE_NAMES, setRole } from '../seed/role.ts';
 import { seed } from '../seed/seed.ts';
 import { createTestDatabase } from './database.ts';
@@ -115,5 +116,22 @@ describe('test role', () => {
     const empty = await createTestDatabase();
     await expect(setRole(empty, EMAIL, 'tutor')).rejects.toThrow('sample data');
     await empty.close();
+  });
+});
+
+describe('pretend day', () => {
+  it('moves Session 7 around today and keeps the sessions a week apart', async () => {
+    for (const [name, daysAgo] of [['friday', -1], ['saturday', 0], ['monday', 2], ['tuesday', 3]] as const) {
+      await setDay(db, name);
+      expect(
+        await rows(`SELECT (now() AT TIME ZONE 'Asia/Manila')::date - held_on AS ago,
+                           to_char(due_at AT TIME ZONE 'Asia/Manila', 'HH24:MI') AS due,
+                           (extended_until AT TIME ZONE 'Asia/Manila')::date - held_on AS extension
+                    FROM sessions JOIN rounds r ON r.id = round_id WHERE r.version_id = ${OPEN} AND number = 7`),
+      ).toEqual([{ ago: daysAgo, due: '23:59', extension: 2 }]);
+    }
+    expect(await rows(`SELECT max(held_on) - min(held_on) AS span FROM sessions JOIN rounds r ON r.id = round_id
+                       WHERE r.version_id = ${OPEN}`)).toEqual([{ span: 49 }]);
+    await expect(setDay(db, 'sunday')).rejects.toThrow(DAY_NAMES.join(', '));
   });
 });

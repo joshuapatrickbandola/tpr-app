@@ -4,6 +4,7 @@ export * from './auth.ts';
 export * from './email.ts';
 export * from './join.ts';
 export * from './lessons.ts';
+export * from './reports.ts';
 export * from './schedule.ts';
 export * from './tutees.ts';
 export * from './versions.ts';

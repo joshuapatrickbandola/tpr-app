@@ -1,8 +1,9 @@
 import pg from 'pg';
+import { setDay } from './day.ts';
 import { setRole } from './role.ts';
 import { seed } from './seed.ts';
 
-const [command, role = ''] = process.argv.slice(2);
+const [command, choice = ''] = process.argv.slice(2);
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
 
 try {
@@ -12,10 +13,13 @@ try {
     await seed(client);
     console.log('Sample data added.');
   } else if (command === 'role') {
-    await setRole(client, process.env.MY_EMAIL ?? '', role);
-    console.log(`Your test role is now: ${role}`);
+    await setRole(client, process.env.MY_EMAIL ?? '', choice);
+    console.log(`Your test role is now: ${choice}`);
+  } else if (command === 'day') {
+    await setDay(client, choice);
+    console.log(`The app now treats today as: ${choice} of Session 7`);
   } else {
-    throw new Error('Use "seed" or "role".');
+    throw new Error('Use "seed", "role" or "day".');
   }
 } catch (error) {
   // The message only, because connection errors can carry the database password.

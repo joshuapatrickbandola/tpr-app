@@ -1,5 +1,6 @@
-import { can, currentSession, type Actor, type Subject, type TuteePrivate, type TuteeProfile, type TuteeSummary } from '@tpr/shared';
+import { can, type Actor, type Subject, type TuteePrivate, type TuteeProfile, type TuteeSummary } from '@tpr/shared';
 import { select, type Database } from './database';
+import { listSessions } from './sessions';
 
 /** Everything a query needs to know about who is asking, and where. */
 export interface Access {
@@ -14,15 +15,7 @@ async function visibleTutees(db: Database, { versionId, userId, actor }: Access)
   const assigned = new Map<string, Subject[]>();
   if (actor.as !== 'tutor') return assigned;
 
-  const sessions = await select<{ id: number; extended_until: string | Date }>(
-    db,
-    'SELECT s.id, s.extended_until FROM sessions s JOIN rounds r ON r.id = s.round_id WHERE r.version_id = $1',
-    [versionId],
-  );
-  const current = currentSession(
-    sessions.map((s) => ({ id: s.id, extendedUntil: new Date(s.extended_until) })),
-    new Date(),
-  );
+  const { current } = await listSessions(db, versionId, new Date());
   if (!current) return assigned;
   const rows = await select<{ tutee_id: string; subject: Subject }>(
     db,

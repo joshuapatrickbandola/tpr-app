@@ -1,0 +1,30 @@
+import { useEffect, useState } from 'react';
+import type { ZodType } from 'zod';
+import { get, messageOf } from './api';
+
+interface Loaded<T> {
+  key: string;
+  data?: T;
+  error?: string;
+}
+
+/** Loads data for a screen, and drops answers that arrive after the person moved on. */
+export function useLoad<T>(path: string, schema: ZodType<T>, tutorView: boolean) {
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<Loaded<T>>();
+  const key = `${path} ${tutorView} ${attempt}`;
+
+  useEffect(() => {
+    let current = true;
+    get(path, schema, tutorView).then(
+      (data) => current && setLoaded({ key, data }),
+      (problem) => current && setLoaded({ key, error: messageOf(problem) }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [key, path, schema, tutorView]);
+
+  const now = loaded?.key === key ? loaded : undefined;
+  return { data: now?.data, error: now?.error, retry: () => setAttempt((n) => n + 1) };
+}

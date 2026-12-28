@@ -17,7 +17,8 @@
     "build": "npm run build --workspaces --if-present",
     "db:migrate": "npm run migrate -w @tpr/db",
     "db:seed": "npm run seed -w @tpr/db",
-    "db:role": "npm run role -w @tpr/db --"
+    "db:role": "npm run role -w @tpr/db --",
+    "db:day": "npm run day -w @tpr/db --"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",

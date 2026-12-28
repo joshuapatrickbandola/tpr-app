@@ -1,9 +1,10 @@
-import { actorFor, googleSignInSchema, joinRequestSchema, joinSchema, type SignInStart } from '@tpr/shared';
+import { actorFor, can, googleSignInSchema, joinRequestSchema, joinSchema, type SignInStart } from '@tpr/shared';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import type { JWTVerifyGetKey } from 'jose';
 import { verifyGoogleSignIn } from './auth';
+import { bootstrap } from './bootstrap';
 import type { Database } from './database';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
@@ -134,6 +135,16 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     if (!actor) return c.json(NOT_FOUND, 404);
     c.set('access', { versionId, userId: user.id, actor });
     return next();
+  });
+
+  // For now this holds a tutor's own work. Division screens add theirs later.
+  version.get('/bootstrap', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'fileAsTutor')) return c.json({ error: 'Switch to your tutor view first.' }, 403);
+    const asked = c.req.query('session');
+    if (asked !== undefined && !/^[0-9]{1,9}$/.test(asked)) return c.json(NOT_FOUND, 404);
+    const work = await bootstrap(db, access, asked === undefined ? null : Number(asked));
+    return work ? c.json(work) : c.json(NOT_FOUND, 404);
   });
 
   version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));

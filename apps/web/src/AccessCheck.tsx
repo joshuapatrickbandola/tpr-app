@@ -5,35 +5,21 @@ import {
   type Me,
   type TuteePrivate,
   type TuteeProfile,
-  type TuteeSummary,
 } from '@tpr/shared';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { get, messageOf } from './api';
+import { Loading, Screen } from './Screen';
+import { useLoad } from './useLoad';
 
 const listSchema = tuteeSummarySchema.array();
 
-/** A plain page for testing who can see what. The real tutee screens replace it in Phase 2. */
-export function AccessCheck({ version, onBack }: { version: Me['versions'][number]; onBack: () => void }) {
-  const [tutorView, setTutorView] = useState(false);
-  const [tutees, setTutees] = useState<TuteeSummary[]>();
+/** A plain page for testing who can see what, until the real tutee screens replace it. */
+export function AccessCheck({ version, tutorView }: { version: Me['versions'][number]; tutorView: boolean }) {
+  const base = `/v/${version.id}/tutees`;
+  const { data: tutees, error: listError, retry } = useLoad(base, listSchema, tutorView);
   const [open, setOpen] = useState<TuteeProfile>();
   const [details, setDetails] = useState<TuteePrivate>();
   const [error, setError] = useState('');
-  const base = `/v/${version.id}/tutees`;
-
-  useEffect(() => {
-    let current = true;
-    setTutees(undefined);
-    setOpen(undefined);
-    setError('');
-    get(base, listSchema, tutorView).then(
-      (list) => current && setTutees(list),
-      (problem) => current && setError(messageOf(problem)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [base, tutorView]);
 
   async function show(action: () => Promise<void>) {
     setError('');
@@ -58,89 +44,51 @@ export function AccessCheck({ version, onBack }: { version: Me['versions'][numbe
   );
 
   if (open) {
+    const facts: [string, string][] = [
+      ...open.subjects.map((s): [string, string] => [
+        `${s.subject === 'math' ? 'Math' : 'English'} group ${s.group}`,
+        `${s.tier}, lesson ${s.lesson}: ${s.moduleTitle}${s.continued ? ', continued' : ''}`,
+      ]),
+      ['Health note', open.healthNote ?? 'None'],
+      ['Assignments', open.assignmentsAllowed ? 'Allowed' : 'Not allowed'],
+      ...Object.entries(details ?? {}).map(([label, value]): [string, string] => [label, value ?? 'Not set']),
+    ];
     return (
-      <main>
-        <header>
-          <h1>
-            {open.lastName}, {open.firstName}
-          </h1>
-          <p className="sub">
-            Grade {open.grade}, age {open.age ?? 'not set'}
-          </p>
-        </header>
+      <Screen title={`${open.lastName}, ${open.firstName}`} sub={`Grade ${open.grade}, age ${open.age ?? 'not set'}`}>
         <ul className="list">
-          {open.subjects.map((s) => (
-            <li key={s.subject}>
-              <span>
-                {s.subject === 'math' ? 'Math' : 'English'} group {s.group}
-              </span>
-              <span className="mute">
-                {s.tier}, lesson {s.lesson}: {s.moduleTitle}
-                {s.continued ? ', continued' : ''}
-              </span>
+          {facts.map(([label, value]) => (
+            <li key={label} className="row">
+              {label}
+              <span className="row-sub">{value}</span>
             </li>
           ))}
-          <li>
-            <span>Health note</span>
-            <span className="mute">{open.healthNote ?? 'None'}</span>
-          </li>
-          <li>
-            <span>Assignments</span>
-            <span className="mute">{open.assignmentsAllowed ? 'Allowed' : 'Not allowed'}</span>
-          </li>
         </ul>
-        {details && (
-          <ul className="list">
-            {Object.entries(details).map(([label, value]) => (
-              <li key={label}>
-                <span>{label}</span>
-                <span className="mute">{value ?? 'Not set'}</span>
-              </li>
-            ))}
-          </ul>
-        )}
         {problem}
-        <button type="button" onClick={() => void openDetails(open.id)}>
+        <button type="button" className="alt" onClick={() => void openDetails(open.id)}>
           Show private details
         </button>
         <button type="button" className="plain" onClick={() => setOpen(undefined)}>
           Back to the list
         </button>
-      </main>
+      </Screen>
     );
   }
 
   return (
-    <main>
-      <header>
-        <h1>{tutees ? `${tutees.length} tutees` : 'Tutees'}</h1>
-        <p className="sub">{version.name}, access test</p>
-      </header>
-      {version.division && (
-        <div className="chips">
-          <button type="button" className="chip" aria-pressed={!tutorView} onClick={() => setTutorView(false)}>
-            {version.division} view
-          </button>
-          <button type="button" className="chip" aria-pressed={tutorView} onClick={() => setTutorView(true)}>
-            My tutor view
-          </button>
-        </div>
-      )}
+    <Screen title="Tutees" sub={`${version.name}, access test`}>
+      {!tutees && <Loading error={listError} onRetry={retry} />}
       {problem}
+      {tutees && <p>{tutees.length === 0 ? "You can't see any tutees here." : `${tutees.length} tutees`}</p>}
       <ul className="list">
         {tutees?.map((t) => (
           <li key={t.id}>
             <button type="button" className="row" onClick={() => void openTutee(t.id)}>
               {t.lastName}, {t.firstName}
-              <span className="mute">Grade {t.grade}</span>
+              <span className="row-sub">Grade {t.grade}</span>
             </button>
           </li>
         ))}
       </ul>
-      {tutees?.length === 0 && <p>You can't see any tutees here.</p>}
-      <button type="button" className="plain" onClick={onBack}>
-        Back
-      </button>
-    </main>
+    </Screen>
   );
 }
