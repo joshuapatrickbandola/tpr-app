@@ -1,47 +1,86 @@
-import type { CopyPreview, CreateVersion, Division } from '@tpr/shared';
+import { divisionOf, type CopyPreview, type CreateVersion, type Division } from '@tpr/shared';
 import { select, type Database } from './database';
 
 /** What a copy of this version would bring. */
 export async function previewCopy(db: Database, versionId: number): Promise<CopyPreview> {
-  const [preview] = await select<CopyPreview>(
+  const [[version], tutors, tutees] = await Promise.all([
+    select<{ name: string; modules: number }>(
+      db,
+      'SELECT name, (SELECT count(*)::int FROM modules WHERE version_id = v.id) AS modules FROM versions v WHERE id = $1',
+      [versionId],
+    ),
+    select<CopyPreview['tutors'][number]>(
+      db,
+      `SELECT u.id, u.full_name AS name, u.email FROM version_members m JOIN users u ON u.id = m.user_id
+       WHERE m.version_id = $1 AND m.division IS NULL AND m.removed_at IS NULL ORDER BY u.full_name, u.email`,
+      [versionId],
+    ),
+    select<CopyPreview['tutees'][number]>(
+      db,
+      `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade FROM enrollments e JOIN tutees t ON t.id = e.tutee_id
+       WHERE e.version_id = $1 AND e.left_at IS NULL ORDER BY t.last_name, t.first_name, t.id`,
+      [versionId],
+    ),
+  ]);
+  return { ...version!, tutors, tutees };
+}
+
+export type CreateResult = { id: number } | { problem: string };
+
+/**
+ * Finds the profile each new tutee should use. Someone from the old version who left, or isn't coming along,
+ * keeps the profile they had. Someone who is coming along can't be added again.
+ */
+async function findProfiles(db: Database, input: CreateVersion): Promise<{ ids: string[] } | { problem: string }> {
+  if (input.tutees.length === 0) return { ids: [] };
+  const known = await select<{ id: string; name: string; grade: number; left: boolean }>(
     db,
-    `SELECT v.name,
-            (SELECT count(*)::int FROM modules WHERE version_id = v.id) AS modules,
-            (SELECT count(*)::int FROM version_members WHERE version_id = v.id AND division IS NULL AND removed_at IS NULL) AS tutors,
-            (SELECT count(*)::int FROM enrollments WHERE version_id = v.id AND left_at IS NULL AND grade = 5) AS grade5,
-            (SELECT count(*)::int FROM enrollments WHERE version_id = v.id AND left_at IS NULL AND grade = 6) AS grade6
-     FROM versions v WHERE v.id = $1`,
-    [versionId],
+    `SELECT t.id, lower(t.first_name || ' ' || t.last_name) AS name, e.grade, e.left_at IS NOT NULL AS left
+     FROM enrollments e JOIN tutees t ON t.id = e.tutee_id WHERE e.version_id = $1 ORDER BY e.left_at DESC NULLS FIRST`,
+    [input.copyFrom],
   );
-  return preview!;
+  const ids: string[] = [];
+  for (const { firstName, lastName } of input.tutees) {
+    const same = known.filter((k) => k.name === `${firstName} ${lastName}`.toLowerCase());
+    if (same.some((k) => !k.left && !input.leaveOutTutees.includes(k.id) && !(input.newSchoolYear && k.grade === 6))) {
+      return { problem: `${firstName} ${lastName} is already coming along. Go back and take them off the list of new tutees.` };
+    }
+    ids.push(same[0]?.id ?? crypto.randomUUID());
+  }
+  return { ids };
 }
 
 /**
  * Saves a draft copied from another version, in one statement, so it is all saved or not at all.
  * The old version is only read. Reports, attendance, assignments, sessions, comments and feedback stay behind.
  * PDFs aren't copied: both versions point to the same file until someone replaces one, which adds a new file.
- * Returns the new version's ID, or null when the name is taken.
  */
-export async function createVersion(db: Database, userId: string, input: CreateVersion): Promise<number | null> {
+export async function createVersion(db: Database, userId: string, input: CreateVersion): Promise<CreateResult> {
   const deputies = (['ERDA', 'DEE', 'DLR'] as Division[]).flatMap((division) => {
     const email = input.deputies[division];
-    return email ? [{ division, email }] : [];
+    // Google gives the real name when they first sign in.
+    return email ? [{ division, email, kind: 'deputy', name: email.split('@')[0]! }] : [];
   });
+  const added = input.people.map(({ name, email, role }) => ({ division: divisionOf(role), email, kind: role === 'tutor' ? null : 'pool', name }));
+  const people = [...deputies, ...added];
+  const profiles = await findProfiles(db, input);
+  if ('problem' in profiles) return profiles;
   const rows = await select<{ id: number }>(
     db,
     `WITH v AS (
        INSERT INTO versions (name, starts_on, ends_on, copied_from, created_by) VALUES ($2, $3::date, $4::date, $1, $5::uuid) RETURNING id
      ), people AS (
-       -- Google gives the real name when they first sign in.
-       INSERT INTO users (email, full_name) SELECT email, split_part(email, '@', 1) FROM unnest($6::text[]) AS e (email)
+       INSERT INTO users (email, full_name) SELECT * FROM unnest($6::text[], $10::text[])
        ON CONFLICT (email) DO UPDATE SET email = excluded.email RETURNING id, email
      ), staff AS (
        INSERT INTO version_members (version_id, user_id, division, staff_kind)
-       SELECT v.id, people.id, d.division, 'deputy' FROM v, unnest($6::text[], $7::text[]::division[]) AS d (email, division) JOIN people USING (email)
+       SELECT v.id, people.id, p.division, p.kind
+       FROM v, unnest($6::text[], $7::text[]::division[], $11::text[]::staff_kind[]) AS p (email, division, kind) JOIN people USING (email)
      ), tutors AS (
        INSERT INTO version_members (version_id, user_id)
        SELECT v.id, m.user_id FROM v, version_members m
        WHERE m.version_id = $1 AND m.division IS NULL AND m.removed_at IS NULL AND m.user_id NOT IN (SELECT id FROM people)
+         AND m.user_id <> ALL ($12::uuid[])
      ), added AS (
        INSERT INTO modules (version_id, subject, number, title, objectives)
        SELECT v.id, m.subject, m.number, m.title, m.objectives FROM v, modules m WHERE m.version_id = $1 RETURNING id, subject, number
@@ -67,9 +106,16 @@ export async function createVersion(db: Database, userId: string, input: CreateV
      ), kept AS (
        -- In a new school year, Grade 5 becomes Grade 6 and Grade 6 leaves.
        SELECT tutee_id, CASE WHEN $8::boolean THEN 6 ELSE grade END AS grade FROM enrollments
-       WHERE version_id = $1 AND left_at IS NULL AND NOT ($8::boolean AND grade = 6)
+       WHERE version_id = $1 AND left_at IS NULL AND NOT ($8::boolean AND grade = 6) AND tutee_id <> ALL ($13::uuid[])
+     ), profiles AS (
+       INSERT INTO tutees (id, first_name, last_name) SELECT * FROM unnest($14::uuid[], $15::text[], $16::text[])
+       ON CONFLICT (id) DO UPDATE SET id = excluded.id RETURNING id
+     ), private AS (
+       INSERT INTO tutee_private (tutee_id) SELECT id FROM profiles ON CONFLICT DO NOTHING
      ), enrolled AS (
-       INSERT INTO enrollments (version_id, tutee_id, grade) SELECT v.id, tutee_id, grade FROM v, kept
+       INSERT INTO enrollments (version_id, tutee_id, grade)
+       SELECT v.id, tutee_id, grade FROM v, kept
+       UNION ALL SELECT v.id, profiles.id, t.grade FROM v, profiles JOIN unnest($14::uuid[], $17::smallint[]) AS t (id, grade) USING (id)
      ), placed AS (
        INSERT INTO placements (version_id, tutee_id, subject, tier, lesson)
        SELECT v.id, p.tutee_id, p.subject, p.tier, 1
@@ -82,11 +128,13 @@ export async function createVersion(db: Database, userId: string, input: CreateV
      SELECT id FROM v`,
     [
       input.copyFrom, input.name, input.startsOn, input.endsOn, userId,
-      deputies.map((d) => d.email), deputies.map((d) => d.division), input.newSchoolYear, input.keepTiers,
+      people.map((p) => p.email), people.map((p) => p.division), input.newSchoolYear, input.keepTiers,
+      people.map((p) => p.name), people.map((p) => p.kind), input.leaveOutTutors, input.leaveOutTutees,
+      profiles.ids, input.tutees.map((t) => t.firstName), input.tutees.map((t) => t.lastName), input.tutees.map((t) => t.grade),
     ],
   ).catch((error: { code?: string; constraint?: string }) => {
     if (error.code === '23505' && error.constraint === 'versions_name_key') return [];
     throw error;
   });
-  return rows[0]?.id ?? null;
+  return rows[0] ?? { problem: 'There is already a version with this name. Go back and choose another.' };
 }

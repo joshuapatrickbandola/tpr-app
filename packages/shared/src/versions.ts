@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NEW_ROLES } from './paste.ts';
 
 export const divisionSchema = z.enum(['ERDA', 'DEE', 'DLR']);
 export type Division = z.infer<typeof divisionSchema>;
@@ -76,13 +77,16 @@ export type VersionPage = z.infer<typeof versionPageSchema>;
 export const copyPreviewSchema = z.object({
   name: z.string(),
   modules: z.number(),
-  tutors: z.number(),
-  grade5: z.number(),
-  grade6: z.number(),
+  tutors: z.array(z.object({ id: z.string(), name: z.string(), email: z.string() })),
+  tutees: z.array(z.object({ id: z.string(), firstName: z.string(), lastName: z.string(), grade: z.number() })),
 });
 export type CopyPreview = z.infer<typeof copyPreviewSchema>;
 
 const emailSchema = z.string().trim().toLowerCase().max(200);
+const looksLikeEmail = (email: string) => /^[^\s@]+@[^\s@]+$/.test(email);
+const idsSchema = z.array(z.guid()).max(1000);
+/** The first one that comes up twice. */
+const repeated = (list: string[]) => list.find((item, i) => list.indexOf(item) !== i);
 const optionalEmail = emailSchema.transform((email) => email || null).nullable();
 
 export const createVersionSchema = z
@@ -96,14 +100,41 @@ export const createVersionSchema = z
       .object({ ERDA: emailSchema.min(1, 'Add the ERDA email, so someone can run this version.'), DEE: optionalEmail, DLR: optionalEmail })
       .superRefine((deputies, ctx) => {
         const emails = Object.values(deputies).filter((email) => email !== null);
-        const wrong = emails.find((email) => !/^[^\s@]+@[^\s@]+$/.test(email));
+        const wrong = emails.find((email) => !looksLikeEmail(email));
         if (wrong) ctx.addIssue({ code: 'custom', message: `Check this email: ${wrong}` });
         if (new Set(emails).size < emails.length) ctx.addIssue({ code: 'custom', message: 'Each deputy needs a different email.' });
       }),
+    /** Added to the returning tutors. Someone who is both takes the role given here. */
+    people: z
+      .array(z.object({ name: z.string().trim().min(1).max(100), email: emailSchema, role: z.enum(NEW_ROLES) }))
+      .max(500)
+      .superRefine((people, ctx) => {
+        const emails = people.map((p) => p.email);
+        const wrong = emails.find((email) => !looksLikeEmail(email));
+        if (wrong !== undefined) ctx.addIssue({ code: 'custom', message: `Check this email: ${wrong}` });
+        const twice = repeated(emails);
+        if (twice) ctx.addIssue({ code: 'custom', message: `This email is in the list twice: ${twice}` });
+      }),
+    /** Returning tutors who don't come along. */
+    leaveOutTutors: idsSchema,
+    tutees: z
+      .array(z.object({ lastName: z.string().trim().min(1).max(60), firstName: z.string().trim().min(1).max(60), grade: z.union([z.literal(5), z.literal(6)]) }))
+      .max(500)
+      .superRefine((tutees, ctx) => {
+        const twice = repeated(tutees.map((t) => `${t.firstName} ${t.lastName}`.toLowerCase()));
+        const who = tutees.find((t) => `${t.firstName} ${t.lastName}`.toLowerCase() === twice);
+        if (who) ctx.addIssue({ code: 'custom', message: `${who.firstName} ${who.lastName} is in the list twice.` });
+      }),
+    /** Returning tutees who don't come along. */
+    leaveOutTutees: idsSchema,
     /** Grade 5 becomes Grade 6, and Grade 6 leaves. */
     newSchoolYear: z.boolean('Choose whether this is a new school year.'),
     /** Everyone starts at lesson 1 of the tier they had. Otherwise ERDA sets tiers later. */
     keepTiers: z.boolean('Choose what happens to the tiers.'),
+  })
+  .superRefine((v, ctx) => {
+    const both = v.people.find((p) => Object.values(v.deputies).includes(p.email));
+    if (both) ctx.addIssue({ code: 'custom', path: ['people'], message: `${both.name} is already a deputy above. Take them off the list of new people.` });
   })
   .refine((v) => v.endsOn > v.startsOn, { path: ['endsOn'], message: 'The end date must be after the start date.', when: ({ issues }) => !issues.some((i) => ['startsOn', 'endsOn'].includes(String(i.path?.[0]))) });
 export type CreateVersion = z.infer<typeof createVersionSchema>;

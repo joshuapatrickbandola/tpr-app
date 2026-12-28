@@ -1,4 +1,12 @@
-import { copyPreviewSchema, createdVersionSchema, createVersionSchema, type CopyPreview, type CreateVersion } from '@tpr/shared';
+import {
+  copyPreviewSchema,
+  createdVersionSchema,
+  createVersionSchema,
+  readPeople,
+  readTutees,
+  type CopyPreview,
+  type CreateVersion,
+} from '@tpr/shared';
 import { useState, type FormEvent } from 'react';
 import { messageOf, post } from './api';
 import { PickOne } from './Choices';
@@ -6,7 +14,7 @@ import { longDate } from './labels';
 import { Loading, Screen } from './Screen';
 import { useLoad } from './useLoad';
 
-const STEPS = ['Details', 'Deputies', 'Tutees', 'Review'];
+const STEPS = ['Details', 'Tutors and staff', 'Tutees', 'Review'];
 
 interface Typed {
   name: string;
@@ -15,10 +23,14 @@ interface Typed {
   ERDA: string;
   DEE: string;
   DLR: string;
+  people: string;
+  tutees: string;
+  /** IDs of returning tutors and tutees */
+  leaveOut: string[];
   newSchoolYear: boolean | null;
   keepTiers: boolean | null;
 }
-const EMPTY: Typed = { name: '', startsOn: '', endsOn: '', ERDA: '', DEE: '', DLR: '', newSchoolYear: null, keepTiers: null };
+const EMPTY: Typed = { name: '', startsOn: '', endsOn: '', ERDA: '', DEE: '', DLR: '', people: '', tutees: '', leaveOut: [], newSchoolYear: null, keepTiers: null };
 
 /** S17. For now it copies the version it was opened from. */
 export function NewVersion({ versionId }: { versionId: number }) {
@@ -44,12 +56,21 @@ function Wizard({ versionId, from, step, onStep }: { versionId: number; from: Co
     setProblem('');
     setTyped({ ...typed, ...changes });
   };
+  const toggle = (id: string) =>
+    change({ leaveOut: typed.leaveOut.includes(id) ? typed.leaveOut.filter((other) => other !== id) : [...typed.leaveOut, id] });
+  const people = readPeople(typed.people);
+  const tutees = readTutees(typed.tutees);
+  const leftOut = (list: { id: string }[]) => list.map(({ id }) => id).filter((id) => typed.leaveOut.includes(id));
   const body = {
     copyFrom: versionId,
     name: typed.name,
     startsOn: typed.startsOn,
     endsOn: typed.endsOn,
     deputies: { ERDA: typed.ERDA, DEE: typed.DEE, DLR: typed.DLR },
+    people: people.rows ?? [],
+    leaveOutTutors: leftOut(from.tutors),
+    tutees: tutees.rows ?? [],
+    leaveOutTutees: leftOut(from.tutees),
     newSchoolYear: typed.newSchoolYear,
     keepTiers: typed.keepTiers,
   };
@@ -57,8 +78,10 @@ function Wizard({ versionId, from, step, onStep }: { versionId: number; from: Co
 
   /** The first problem with this step's answers. Later steps aren't filled in yet. */
   function problemHere(): string | undefined {
+    const unread = [null, people.problem, tutees.problem][step];
+    if (unread) return unread;
     if (checked.success) return undefined;
-    const fields = [['name', 'startsOn', 'endsOn'], ['deputies'], ['newSchoolYear', 'keepTiers']][step] ?? [];
+    const fields = [['name', 'startsOn', 'endsOn'], ['deputies', 'people'], ['newSchoolYear', 'keepTiers', 'tutees']][step] ?? [];
     return checked.error.issues.find((issue) => fields.includes(String(issue.path[0])))?.message;
   }
 
@@ -123,6 +146,13 @@ function Wizard({ versionId, from, step, onStep }: { versionId: number; from: Co
             </label>
           ))}
           <p className="mute">Current deputies and pools don't carry over. If you are staying as ERDA deputy, type your own email.</p>
+          <label>
+            <span>
+              Add new people <small>One per line</small>
+            </span>
+            <textarea value={typed.people} onChange={(e) => change({ people: e.target.value })} placeholder="Name, email, tutor or DEE pool" autoComplete="off" />
+          </label>
+          <ReturningTutors tutors={from.tutors} leaveOut={typed.leaveOut} onToggle={toggle} />
         </>
       )}
       {step === 2 && (
@@ -147,6 +177,28 @@ function Wizard({ versionId, from, step, onStep }: { versionId: number; from: Co
             value={typed.keepTiers === null ? null : typed.keepTiers ? 'keep' : 'later'}
             onPick={(value) => change({ keepTiers: value === 'keep' })}
           />
+          <label>
+            <span>
+              Add new tutees <small>One per line, with their grade in this version</small>
+            </span>
+            <textarea value={typed.tutees} onChange={(e) => change({ tutees: e.target.value })} placeholder="Last name, First name, Grade" autoComplete="off" />
+          </label>
+          <section>
+            <h2>Returning tutees</h2>
+            <ul className="list">
+              {from.tutees
+                .filter((t) => !(typed.newSchoolYear && t.grade === 6))
+                .map((t) => (
+                  <Keep
+                    key={t.id}
+                    name={`${t.lastName}, ${t.firstName}`}
+                    about={`Grade ${typed.newSchoolYear ? 6 : t.grade}`}
+                    kept={!typed.leaveOut.includes(t.id)}
+                    onToggle={() => toggle(t.id)}
+                  />
+                ))}
+            </ul>
+          </section>
         </>
       )}
       {step === 3 && checked.success && <Review from={from} plan={checked.data} />}
@@ -173,18 +225,73 @@ function Wizard({ versionId, from, step, onStep }: { versionId: number; from: Co
   );
 }
 
+function Keep({ name, about, kept, onToggle }: { name: string; about?: string; kept: boolean; onToggle: () => void }) {
+  return (
+    <li className="report-row">
+      <span className="grow">
+        {name}
+        {about && <span className="row-sub">{about}</span>}
+      </span>
+      <button type="button" className="chip" aria-pressed={kept} aria-label={`Keep ${name}`} onClick={onToggle}>
+        {kept ? 'Keep' : 'Left out'}
+      </button>
+    </li>
+  );
+}
+
+/** There are over a hundred, so it lists only the ones searched for, or left out so far. */
+function ReturningTutors({ tutors, leaveOut, onToggle }: { tutors: CopyPreview['tutors']; leaveOut: string[]; onToggle: (id: string) => void }) {
+  const [find, setFind] = useState('');
+  const typed = find.trim().toLowerCase();
+  const out = tutors.filter((t) => leaveOut.includes(t.id));
+  const found = typed ? tutors.filter((t) => t.name.toLowerCase().includes(typed) || t.email.includes(typed)) : out;
+  return (
+    <section className="stack">
+      <label>
+        Returning tutors
+        <input
+          type="search"
+          value={find}
+          onChange={(e) => setFind(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+          placeholder="Search to leave someone out"
+          autoComplete="off"
+        />
+      </label>
+      <p className="mute" role="status">
+        {tutors.length - out.length} of {tutors.length} are coming along.
+      </p>
+      {typed && found.length === 0 && <p>No tutor by that name.</p>}
+      <ul className="list">
+        {found.slice(0, typed ? 6 : undefined).map((t) => (
+          <Keep key={t.id} name={t.name} about={t.email} kept={!leaveOut.includes(t.id)} onToggle={() => onToggle(t.id)} />
+        ))}
+      </ul>
+      {typed && found.length > 6 && <p className="mute">{found.length - 6} more. Type more of the name.</p>}
+    </section>
+  );
+}
+
 function Review({ from, plan }: { from: CopyPreview; plan: CreateVersion }) {
-  const { deputies, newSchoolYear, keepTiers } = plan;
-  const tutees = newSchoolYear ? `${from.grade5}, all in Grade 6` : `${from.grade5} in Grade 5, ${from.grade6} in Grade 6`;
+  const { deputies, people, newSchoolYear, keepTiers } = plan;
+  // Someone returning who also has a new role is counted once.
+  const given = [...Object.values(deputies), ...people.map((p) => p.email)];
+  const returning = from.tutors.filter((t) => !plan.leaveOutTutors.includes(t.id) && !given.includes(t.email)).length;
+  const newTutors = people.filter((p) => p.role === 'tutor').length;
+  const kept = from.tutees.filter((t) => !plan.leaveOutTutees.includes(t.id) && !(newSchoolYear && t.grade === 6));
+  const grades = [...kept.map((t) => (newSchoolYear ? 6 : t.grade)), ...plan.tutees.map((t) => t.grade)];
+  const inGrade = (grade: number) => grades.filter((g) => g === grade).length;
   const rows = [
     ['Copied from', from.name],
     ['Modules', String(from.modules)],
     ['ERDA deputy', deputies.ERDA],
     ['DEE deputy', deputies.DEE ?? 'Not set yet'],
     ['DLR deputy', deputies.DLR ?? 'Not set yet'],
-    ['Tutors', `${from.tutors}, unless one is now a deputy`],
-    ['Tutees', tutees],
-    ['Tiers', keepTiers ? 'Kept, starting at lesson 1' : 'Set later'],
+    ['Tutors', `${returning + newTutors}, with ${newTutors} on your new list`],
+    ['Pools', String(people.length - newTutors)],
+    ['Tutees', `${grades.length}, with ${plan.tutees.length} on your new list`],
+    ['Grades', `${inGrade(5)} in Grade 5, ${inGrade(6)} in Grade 6`],
+    ['Tiers', keepTiers ? 'Kept for returning tutees, starting at lesson 1' : 'Set later'],
     ['Groups', 'Set after the tiers'],
   ];
   return (

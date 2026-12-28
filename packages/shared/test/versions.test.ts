@@ -62,6 +62,7 @@ describe('createVersionSchema', () => {
   const GOOD = {
     copyFrom: 1, name: ' 2627 Second Term ', startsOn: '2027-02-06', endsOn: '2027-05-29',
     deputies: { ERDA: ' Sample.One@student.ateneo.edu', DEE: '', DLR: null }, newSchoolYear: false, keepTiers: true,
+    people: [], leaveOutTutors: [], tutees: [], leaveOutTutees: [],
   };
   const problem = (changes: object) => {
     const { error } = createVersionSchema.safeParse({ ...GOOD, ...changes });
@@ -84,5 +85,13 @@ describe('createVersionSchema', () => {
     expect(problem({ deputies: { ...GOOD.deputies, DEE: 'someone' } })).toEqual(['deputies: Check this email: someone']);
     expect(problem({ deputies: { ...GOOD.deputies, DEE: 'sample.one@student.ateneo.edu' } })).toEqual(['deputies: Each deputy needs a different email.']);
     expect(problem({ newSchoolYear: null })).toEqual(['newSchoolYear: Choose whether this is a new school year.']);
+  });
+
+  it('refuses people and tutees listed twice', () => {
+    const person = { name: 'Sample Two', email: 'sample.two@student.ateneo.edu', role: 'tutor' };
+    const tutee = { lastName: 'Sample', firstName: 'Ana', grade: 5 };
+    expect(problem({ people: [person, { ...person, name: 'Other' }] })).toEqual(['people: This email is in the list twice: sample.two@student.ateneo.edu']);
+    expect(problem({ people: [{ ...person, email: 'sample.one@student.ateneo.edu' }] })?.[0]).toMatch(/^people: Sample Two is already a deputy/);
+    expect(problem({ tutees: [tutee, { ...tutee, firstName: 'ana' }] })).toEqual(['tutees: Ana Sample is in the list twice.']);
   });
 });

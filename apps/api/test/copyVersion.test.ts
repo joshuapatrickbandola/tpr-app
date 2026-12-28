@@ -41,7 +41,7 @@ beforeAll(async () => {
 beforeEach(() => {
   body = {
     copyFrom: open, name: `Sample Term ${number++}`, startsOn: '2027-02-06', endsOn: '2027-05-29',
-    deputies: { ERDA: NEXT, DEE: '', DLR: '' }, newSchoolYear: false, keepTiers: true,
+    deputies: { ERDA: NEXT, DEE: '', DLR: '' }, people: [], leaveOutTutors: [], tutees: [], leaveOutTutees: [], newSchoolYear: false, keepTiers: true,
   };
 });
 afterAll(() => api.db.close());
@@ -97,8 +97,10 @@ it('shares PDFs, and replacing one in the copy leaves the old version alone', as
 });
 
 it('moves Grade 5 up and leaves Grade 6 out in a new school year, and can leave tiers for later', async () => {
-  const { grade5, grade6 } = copyPreviewSchema.parse(await (await api.get(`/v/${open}/copy-preview`, who.deputy)).json());
-  expect(grade5 + grade6).toBe(TUTEES.length);
+  const preview = copyPreviewSchema.parse(await (await api.get(`/v/${open}/copy-preview`, who.deputy)).json());
+  expect(preview.tutors).toHaveLength(TUTORS.length);
+  expect(preview.tutees).toHaveLength(TUTEES.length);
+  const grade5 = preview.tutees.filter((t) => t.grade === 5).length;
   const id = await create({ newSchoolYear: true, keepTiers: false });
   const { tutees } = tuteeListSchema.parse(await (await api.get(`/v/${id}/tutees`, who.deputy)).json());
   expect(tutees).toHaveLength(grade5);
@@ -166,5 +168,56 @@ it('is only for the ERDA deputy, from a version that is not closed', async () =>
   }
   expect((await send({ copyFrom: closed })).status).toBe(404);
   expect((await send({ copyFrom: 99999 })).status).toBe(404);
+  expect(await count('versions')).toBe(versions);
+});
+
+it('leaves out the tutors and tutees ERDA chose, and adds the new ones', async () => {
+  const before = await picture(open);
+  const id = await create({
+    leaveOutTutors: [TUTORS[5]!.id],
+    leaveOutTutees: [TUTEES[2]!.id],
+    people: [
+      { name: 'Sample Tutor', email: 'sample.newtutor@student.ateneo.edu', role: 'tutor' },
+      { name: 'Sample Pool', email: 'sample.newpool@student.ateneo.edu', role: 'DEE pool' },
+      { name: 'Ignored', email: TUTORS[6]!.email, role: 'ERDA pool' }, // a returning tutor with a new role
+    ],
+    tutees: [{ lastName: 'Sample', firstName: 'Newest', grade: 5 }],
+  });
+  expect(await picture(open)).toBe(before);
+  const people = await rows<{ email: string; name: string; division: string | null; staff_kind: string | null }>(
+    `SELECT u.email, u.full_name AS name, m.division, m.staff_kind FROM version_members m JOIN users u ON u.id = m.user_id WHERE m.version_id = ${id}`,
+  );
+  expect(people).toHaveLength(TUTORS.length - 1 + 2 + 1); // one left out, two new, and the ERDA deputy
+  const find = (email: string) => people.find((p) => p.email === email);
+  expect(find(TUTORS[5]!.email)).toBeUndefined();
+  expect(find('sample.newtutor@student.ateneo.edu')).toMatchObject({ name: 'Sample Tutor', division: null, staff_kind: null });
+  expect(find('sample.newpool@student.ateneo.edu')).toMatchObject({ division: 'DEE', staff_kind: 'pool' });
+  expect(find(TUTORS[6]!.email)).toMatchObject({ name: TUTORS[6]!.full_name, division: 'ERDA', staff_kind: 'pool' });
+  const { tutees } = tuteeListSchema.parse(await (await api.get(`/v/${id}/tutees`, who.deputy)).json());
+  expect(tutees).toHaveLength(TUTEES.length);
+  expect(tutees.some((t) => t.id === TUTEES[2]!.id)).toBe(false);
+  const added = tutees.find((t) => t.firstName === 'Newest')!;
+  expect(added).toMatchObject({ lastName: 'Sample', grade: 5, needsSetup: true });
+  expect((await api.get(`/v/${id}/tutees/${added.id}`, who.deputy)).status).toBe(200);
+  expect(await count(`placements WHERE version_id = ${id} AND tutee_id IN ('${added.id}', '${TUTEES[2]!.id}')`)).toBe(0);
+});
+
+it('uses the old profile for a pasted tutee who was left out, and refuses one who is coming along', async () => {
+  const [t] = await rows<{ id: string; first_name: string; last_name: string }>(`SELECT id, first_name, last_name FROM tutees WHERE id = '${TUTEES[3]!.id}'`);
+  const tutees = [{ lastName: t!.last_name.toUpperCase(), firstName: t!.first_name, grade: 6 }];
+  const total = await count('tutees');
+  const versions = await count('versions');
+  expect((await send({ tutees })).status).toBe(409);
+  expect(await count('versions')).toBe(versions);
+  const id = await create({ tutees, leaveOutTutees: [t!.id] });
+  expect(await count('tutees')).toBe(total);
+  expect(await one(`SELECT grade FROM enrollments WHERE version_id = ${id} AND tutee_id = '${t!.id}'`)).toEqual({ grade: 6 });
+  expect(await one(`SELECT last_name FROM tutees WHERE id = '${t!.id}'`)).toEqual({ last_name: t!.last_name });
+});
+
+it('refuses a pasted email from outside the school', async () => {
+  const versions = await count('versions');
+  expect((await send({ people: [{ name: 'Sample', email: 'sample.one@example.com', role: 'tutor' }] })).status).toBe(400);
+  expect((await send({ people: [{ name: 'Sample', email: 'sample.dep@student.ateneo.edu', role: 'ERDA deputy' }] })).status).toBe(400);
   expect(await count('versions')).toBe(versions);
 });

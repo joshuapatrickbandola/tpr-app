@@ -22,3 +22,4 @@ export * from './syllabus.ts';
 export * from './sync.ts';
 export * from './tutees.ts';
 export * from './versions.ts';
+export * from './paste.ts';

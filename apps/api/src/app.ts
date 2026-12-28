@@ -195,10 +195,11 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     const actor = role && actorFor(role, false);
     if (!actor || !can(actor, 'manageVersions')) return c.json(NOT_FOUND, 404);
     const domain = c.env.ALLOWED_EMAIL_DOMAIN;
-    const wrong = Object.values(body.data.deputies).find((email) => email !== null && !isAllowedEmail(email, domain));
+    const emails = [...Object.values(body.data.deputies), ...body.data.people.map((p) => p.email)];
+    const wrong = emails.find((email) => email !== null && !isAllowedEmail(email, domain));
     if (wrong) return c.json({ error: `Use an @${domain} email. Check: ${wrong}` }, 400);
-    const id = await createVersion(db, user.id, body.data);
-    return id === null ? c.json({ error: 'There is already a version with this name. Go back and choose another.' }, 409) : c.json({ id });
+    const result = await createVersion(db, user.id, body.data);
+    return 'problem' in result ? c.json({ error: result.problem }, 409) : c.json(result);
   });
 
   app.post('/join', signedIn, async (c) => {
