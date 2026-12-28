@@ -188,6 +188,7 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   app.post('/v/:versionId{[0-9]{1,9}}/sync', signedIn, async (c) => {
     const body = syncRequestSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'This request is not valid.' }, 400);
+    if (body.data.account !== c.var.user.email) return c.json({ error: 'Sign in to continue.' }, 401);
     const place = { versionId: Number(c.req.param('versionId')), userId: c.var.user.id };
     const response = await sync(c.var.db, place, new Date(body.data.sentAt), body.data.entries);
     return response ? c.json(response) : c.json(NOT_FOUND, 404);

@@ -3,8 +3,8 @@ import {
   missingAnswers,
   PARTICIPATION,
   PLAN_HELPED,
+  reportAnswersSchema,
   reportFormSchema,
-  syncResponseSchema,
   toggleOption,
   UNDERSTANDING,
   WORKSHEET,
@@ -13,16 +13,17 @@ import {
   type ReportAnswers,
   type ReportDraft,
   type ReportForm,
-  type SyncRequest,
+  type SaveReport,
+  type Subject,
 } from '@tpr/shared';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import { messageOf, post } from './api';
 import { numbered, PickAny, PickOne } from './Choices';
-import { newDraft, readDraft, removeDraft, writeDraft, type DraftPlace, type StoredDraft } from './drafts';
 import { groupCode, lessonName, longDate, SUBJECTS, TIERS } from './labels';
 import { ReportDetail } from './ReportDetail';
 import { Loading, Screen } from './Screen';
+import { forget, newDraft, readLocal, submitReport, writeDraft, type Place, type StoredDraft } from './store';
+import { sync } from './sync';
 import { useLoad } from './useLoad';
 
 interface Props {
@@ -78,37 +79,79 @@ export function ReportScreen({ account, versionId, tutorView }: Props) {
       )}
       {form.editing === 'not_yet' && <p>You can send this report from {longDate(session.heldOn)}.</p>}
       {form.editing === 'open' && form.lesson && (
-        <Form form={form} lesson={form.lesson} place={place} tutorView={tutorView} back={back} />
+        <Form form={form} lesson={form.lesson} place={place} back={back} />
       )}
     </Screen>
   );
 }
 
-function startingDraft(form: ReportForm, place: DraftPlace): StoredDraft {
-  const stored = readDraft(place);
-  if (stored) return stored;
-  if (!form.report) return newDraft();
-  const { id, version, submittedAt: _submittedAt, status: _status, ...answers } = form.report;
-  return { id, openedAt: new Date().toISOString(), baseVersion: version, answers };
+interface Local {
+  start: StoredDraft;
+  /** This device has a submitted report that isn't saved yet. */
+  unsaved: boolean;
+  copyFrom: { tuteeId: string; firstName: string; subject: Subject; activityIds: number[] }[];
+}
+
+/** Starts from the newest answers: a draft, then the outbox, then the saved report. */
+async function loadLocal(form: ReportForm, place: Place): Promise<Local> {
+  const { draft, entry } = await readLocal(place);
+  const activityIds = form.options.filter((o) => o.question === 'activity').map((o) => o.id);
+  const others = await Promise.all(
+    form.others.map(async (other) => {
+      const local = await readLocal({ ...place, tuteeId: other.tuteeId, subject: other.subject });
+      const picked = local.draft?.answers.optionIds ?? local.entry?.report.optionIds ?? other.activityIds;
+      return { ...other, activityIds: picked.filter((id) => activityIds.includes(id)) };
+    }),
+  );
+  return {
+    start: draft ?? (entry ? draftOf(entry.report) : savedDraft(form)),
+    unsaved: entry !== undefined,
+    copyFrom: others.filter((other) => other.activityIds.length > 0).slice(0, 3),
+  };
+}
+
+function draftOf({ id, openedAt, baseVersion, ...rest }: SaveReport): StoredDraft {
+  return { id, openedAt: openedAt ?? new Date().toISOString(), baseVersion, answers: reportAnswersSchema.parse(rest) };
+}
+
+function savedDraft({ report }: ReportForm): StoredDraft {
+  if (!report) return newDraft();
+  return {
+    id: report.id,
+    openedAt: new Date().toISOString(),
+    baseVersion: report.version,
+    answers: reportAnswersSchema.parse(report),
+  };
 }
 
 interface FormProps {
   form: ReportForm;
   lesson: NonNullable<ReportForm['lesson']>;
-  place: DraftPlace;
-  tutorView: boolean;
+  place: Place;
   back: string;
 }
 
-function Form({ form, lesson, place, tutorView, back }: FormProps) {
+/** Waits for what this device has, so the form never starts from the wrong answers. */
+function Form(props: FormProps) {
+  const { form, place } = props;
+  const [local, setLocal] = useState<Local>();
+  useEffect(() => {
+    // Storage can be blocked. The form still works then, but can't keep anything.
+    void loadLocal(form, place)
+      .catch(() => ({ start: savedDraft(form), unsaved: false, copyFrom: [] }))
+      .then(setLocal);
+    // `place` is rebuilt on every render but always means the same report as `form`.
+  }, [form]);
+  return local ? <Answers {...props} local={local} /> : <p role="status">Loading.</p>;
+}
+
+function Answers({ form, lesson, place, back, local }: FormProps & { local: Local }) {
   const navigate = useNavigate();
-  const [draft, setDraft] = useState(() => startingDraft(form, place));
+  const [draft, setDraft] = useState(local.start);
   const [touched, setTouched] = useState(false);
   const [kept, setKept] = useState(true); // the device could store the draft
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  // A second tap sends the same work again, so the server can tell it isn't new.
-  const attempt = useRef<{ mutationId: string; submittedAt: string }>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const { answers } = draft;
   const { tutee, report } = form;
@@ -116,8 +159,7 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
   const outdated = draft.baseVersion !== savedVersion;
 
   useEffect(() => {
-    if (touched) setKept(writeDraft(place, draft));
-    // `place` is rebuilt on every render but always means the same report.
+    if (touched) writeDraft(place, draft).then(() => setKept(true), () => setKept(false));
   }, [draft, touched]);
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView({ block: 'center' });
@@ -126,7 +168,6 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
   function change(changes: Partial<ReportDraft>) {
     setTouched(true);
     setError('');
-    attempt.current = null;
     setDraft((d) => ({ ...d, answers: { ...d.answers, ...changes } }));
   }
   const toggle = (id: number) => change({ optionIds: toggleOption(answers.optionIds, id, form.options) });
@@ -137,9 +178,9 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
   const pickAny = (question: Question) => ({ options: choices(question), picked: answers.optionIds, onToggle: toggle });
 
   function startFromSaved() {
-    removeDraft(place);
+    void forget(place);
     setTouched(false);
-    setDraft(startingDraft(form, place));
+    setDraft(savedDraft(form));
   }
 
   async function submit() {
@@ -149,59 +190,31 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
       errorRef.current?.scrollIntoView({ block: 'center' });
       return;
     }
-    attempt.current ??= { mutationId: crypto.randomUUID(), submittedAt: new Date().toISOString() };
-    const { mutationId, submittedAt } = attempt.current;
-    const body: SyncRequest = {
-      sentAt: new Date().toISOString(),
-      entries: [
-        {
-          mutationId,
-          kind: 'report',
-          report: {
-            ...(answers as ReportAnswers), // missingAnswers checked that nothing required is null
-            id: draft.id,
-            sessionId: form.session.id,
-            tuteeId: tutee.id,
-            subject: form.subject,
-            baseVersion: savedVersion,
-            openedAt: draft.openedAt,
-            submittedAt,
-          },
-        },
-      ],
-    };
     setBusy(true);
     setError('');
+    const answered = answers as ReportAnswers; // missingAnswers checked that nothing required is null
     try {
-      const { results } = await post(`/v/${place.versionId}/sync`, body, syncResponseSchema);
-      const outcome = results[0]!.outcome;
-      if (outcome.status === 'saved') {
-        removeDraft(place);
-        const message = `${report ? 'Changes saved' : 'Report sent'} for ${tutee.firstName}, ${SUBJECTS[form.subject]}.`;
-        void navigate(back, { state: { message } });
-        return;
-      }
-      // Fixing a refused report and tapping Submit again is new work.
-      if (outcome.status !== 'failed') attempt.current = null;
-      setError(
-        outcome.status === 'held'
-          ? `${tutee.firstName} was given to another tutor before this arrived. ERDA has your report and will decide what to do with it.`
-          : outcome.error,
-      );
-    } catch (problem) {
-      setError(messageOf(problem));
+      await submitReport(place, `${tutee.lastName}, ${tutee.firstName}`, {
+        ...answered,
+        id: draft.id,
+        sessionId: form.session.id,
+        tuteeId: tutee.id,
+        subject: form.subject,
+        baseVersion: savedVersion,
+        openedAt: draft.openedAt,
+        submittedAt: new Date().toISOString(),
+      });
+    } catch {
+      setError("This device couldn't save the report. Free up some storage, then try again.");
+      setBusy(false);
+      return;
     }
-    setBusy(false);
+    void sync.syncNow(place.account);
+    const sent = { sessionId: form.session.id, tuteeId: tutee.id, subject: form.subject, firstName: tutee.firstName };
+    void navigate(back, { state: { sent } });
   }
 
   const activityIds = choices('activity').map((o) => o.id);
-  const copyFrom = form.others
-    .map((other) => ({
-      ...other,
-      activityIds: (readDraft({ ...place, ...other })?.answers.optionIds ?? other.activityIds).filter((id) => activityIds.includes(id)),
-    }))
-    .filter((other) => other.activityIds.length > 0)
-    .slice(0, 3);
   const hasActivity = answers.optionIds.some((id) => activityIds.includes(id));
 
   const readyOptions: { value: Readiness; label: string }[] = lesson.next
@@ -243,9 +256,9 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
 
       <h2 className="part">The lesson</h2>
       <PickAny question="What did you do?" hint="Pick any" {...pickAny('activity')}>
-        {!hasActivity && copyFrom.length > 0 && (
+        {!hasActivity && local.copyFrom.length > 0 && (
           <div className="chips copy">
-            {copyFrom.map((other) => (
+            {local.copyFrom.map((other) => (
               <button
                 key={`${other.tuteeId} ${other.subject}`}
                 type="button"
@@ -318,12 +331,12 @@ function Form({ form, lesson, place, tutorView, back }: FormProps) {
         {error}
       </p>
       <button type="button" disabled={busy} onClick={() => void submit()}>
-        {report ? 'Save changes' : 'Submit report'}
+        {report || local.unsaved ? 'Save changes' : 'Submit report'}
       </button>
       <p className="mute">
         {kept
-          ? 'Your answers are kept on this device until you send them.'
-          : "This device couldn't keep a draft. Send the report before you leave this page."}
+          ? 'Your answers are kept on this device until you submit them.'
+          : "This device couldn't keep a draft. Submit the report before you leave this page."}
       </p>
     </>
   );

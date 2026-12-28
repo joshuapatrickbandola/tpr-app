@@ -5,6 +5,7 @@ import { Account } from './Account';
 import { ApiError, get, messageOf, send } from './api';
 import { Join } from './Join';
 import { SignIn } from './SignIn';
+import { sync } from './sync';
 import { VersionApp } from './VersionApp';
 
 export function App() {
@@ -23,6 +24,13 @@ export function App() {
   }, []);
   const reload = useCallback(() => void load(), [load]);
   useEffect(reload, [reload]);
+
+  const account = me?.email;
+  useEffect(() => {
+    if (!account) return undefined;
+    void navigator.storage?.persist?.(); // asks the browser not to clear unsent work by itself
+    return sync.start(account);
+  }, [account]);
 
   async function signOut() {
     setError('');

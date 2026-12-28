@@ -235,3 +235,11 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .steps i { height: 3px; background: #dddddd; }
 .steps i.on { background: var(--black-1); }
 .callout dl { margin: 6px 0; }
+
+/* Unsent work */
+.waiting { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 22px; background: var(--note); font-size: 12px; }
+.waiting span { flex: 1; }
+.waiting .plain, .actions .plain { flex: none; font-size: 12px; }
+.problems { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.actions { display: flex; gap: 20px; }
+.actions a { display: grid; align-items: center; }

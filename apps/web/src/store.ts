@@ -1,0 +1,104 @@
+import { emptyDraft, type ReportDraft, type SaveReport, type Subject } from '@tpr/shared';
+import { Dexie, type EntityTable, type Table } from 'dexie';
+
+/** One report on this device. The account and version keep people and terms apart. */
+export interface Place {
+  account: string;
+  versionId: number;
+  sessionId: number;
+  tuteeId: string;
+  subject: Subject;
+}
+
+export interface StoredDraft {
+  /** The report's ID, made here so sending twice can't make two reports. */
+  id: string;
+  openedAt: string;
+  /** The saved version the draft started from. 0 for a new report. */
+  baseVersion: number;
+  answers: ReportDraft;
+}
+
+/** A submitted report that the server hasn't confirmed. */
+export interface OutboxEntry extends Place {
+  seq: number;
+  mutationId: string;
+  tuteeName: string;
+  report: SaveReport;
+  /** Only "waiting" entries get sent. The others need the tutor to look at them. */
+  status: 'waiting' | 'held' | 'conflict' | 'refused';
+  error: string;
+  /** Set before the first try. From then on the server may have it, even if no reply came. */
+  sent: boolean;
+}
+
+const PLACE = '[account+versionId+sessionId+tuteeId+subject]';
+
+export class Store extends Dexie {
+  declare drafts: Table<Place & StoredDraft>;
+  declare outbox: EntityTable<OutboxEntry, 'seq'>;
+
+  constructor(name = 'tpr') {
+    super(name);
+    this.version(1).stores({ drafts: PLACE, outbox: `++seq, account, ${PLACE}` });
+  }
+}
+export const store = new Store();
+
+const keyOf = (p: Place) => [p.account, p.versionId, p.sessionId, p.tuteeId, p.subject];
+
+export function placeKey(p: Omit<Place, 'account' | 'versionId'>): string {
+  return `${p.sessionId} ${p.tuteeId} ${p.subject}`;
+}
+
+export function newDraft(): StoredDraft {
+  return { id: crypto.randomUUID(), openedAt: new Date().toISOString(), baseVersion: 0, answers: emptyDraft };
+}
+
+export async function writeDraft(place: Place, draft: StoredDraft, db = store): Promise<void> {
+  await db.drafts.put({ ...place, ...draft });
+}
+
+/** What this device has for a report: answers not submitted yet, and the last submitted ones still in the outbox. */
+export async function readLocal(place: Place, db = store): Promise<{ draft?: StoredDraft; entry?: OutboxEntry }> {
+  const [draft, entries] = await Promise.all([db.drafts.get(keyOf(place)), entriesFor(place, db)]);
+  const entry = entries.at(-1);
+  return { ...(draft && { draft }), ...(entry && { entry }) };
+}
+
+function entriesFor(place: Place, db: Store): Promise<OutboxEntry[]> {
+  return db.outbox.where(PLACE).equals(keyOf(place)).sortBy('seq');
+}
+
+/** Forgets the draft and any submitted answers for this report that haven't been saved. */
+export async function forget(place: Place, db = store): Promise<void> {
+  await db.transaction('rw', db.drafts, db.outbox, async () => {
+    await db.drafts.delete(keyOf(place));
+    await db.outbox.where(PLACE).equals(keyOf(place)).delete();
+  });
+}
+
+/**
+ * Puts a submitted report in the outbox and removes its draft, both or neither.
+ * It replaces an earlier entry, unless the server may already have that one. Then it goes behind it.
+ */
+export async function submitReport(place: Place, tuteeName: string, report: SaveReport, db = store): Promise<void> {
+  await db.transaction('rw', db.drafts, db.outbox, async () => {
+    const earlier = await entriesFor(place, db);
+    const maybeSaved = earlier.some((e) => e.status === 'waiting' && e.sent);
+    const first = earlier[0]?.report;
+    // Changing a report that never arrived keeps the time Submit was first tapped.
+    const keepsTime = !maybeSaved && first && first.baseVersion === 0 && report.baseVersion === 0;
+    await db.outbox.bulkDelete(earlier.filter((e) => !(e.status === 'waiting' && e.sent)).map((e) => e.seq));
+    await db.outbox.add({
+      ...place,
+      mutationId: crypto.randomUUID(),
+      tuteeName,
+      report: keepsTime ? { ...report, submittedAt: first.submittedAt } : report,
+      status: 'waiting',
+      error: '',
+      sent: false,
+    });
+    await db.drafts.delete(keyOf(place));
+  });
+}

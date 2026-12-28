@@ -13,11 +13,13 @@ export interface SyncEntry {
 
 /** Entries are checked one by one, so a bad one can't block the rest. */
 export const syncRequestSchema = z.object({
+  /** Whose work this is. On a shared device, someone else may have signed in since. */
+  account: z.string(),
   /** By the device's own clock. */
   sentAt: z.iso.datetime(),
   entries: z.array(z.looseObject({ mutationId: z.uuid() })).min(1).max(SYNC_BATCH),
 });
-export type SyncRequest = { sentAt: string; entries: SyncEntry[] };
+export type SyncRequest = { account: string; sentAt: string; entries: SyncEntry[] };
 
 export const syncOutcomeSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('saved'), version: z.number() }),

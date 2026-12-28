@@ -189,7 +189,7 @@ export interface SaveContext {
 
 const CONFLICT: SyncOutcome = {
   status: 'conflict',
-  error: 'This report was already saved or changed somewhere else. Go back and open it again to see it.',
+  error: 'This report was already saved or changed somewhere else. Open it to choose which one to keep.',
 };
 const refused = (error: string): SyncOutcome => ({ status: 'refused', error });
 

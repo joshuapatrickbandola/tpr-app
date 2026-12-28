@@ -2,11 +2,16 @@ import { bootstrapSchema, hasStarted, type Bootstrap } from '@tpr/shared';
 import { Link, useLocation, useSearchParams } from 'react-router';
 import arrow from './assets/dropdown-arrow.svg';
 import { groupCode, longDate, SENT, SUBJECTS, TIERS } from './labels';
+import { Problems, useOutbox } from './Outbox';
 import { Loading, Screen } from './Screen';
+import { placeKey } from './store';
+import { useSync } from './sync';
 import { useLoad } from './useLoad';
 
 type Session = Bootstrap['sessions'][number];
 type Report = Bootstrap['reports'][number];
+/** Set by the form, for the message after submitting. */
+type Sent = { sessionId: number; tuteeId: string; subject: 'math' | 'english'; firstName: string };
 
 function deadlineNote(session: Session, now: Date): string {
   const times = { heldOn: session.heldOn, dueAt: new Date(session.dueAt), extendedUntil: new Date(session.extendedUntil) };
@@ -17,16 +22,36 @@ function deadlineNote(session: Session, now: Date): string {
 }
 
 /** T1 */
-export function Reports({ versionId, tutorView }: { versionId: number; tutorView: boolean }) {
+export function Reports({ account, versionId, tutorView }: { account: string; versionId: number; tutorView: boolean }) {
   const [params, setParams] = useSearchParams();
-  const { state } = useLocation() as { state: { message?: string } | null };
+  const { state } = useLocation() as { state: { sent?: Sent } | null };
+  const { saves, saved } = useSync();
+  const outbox = useOutbox(account).filter((e) => e.versionId === versionId);
+  const local = new Set(outbox.filter((e) => e.status === 'waiting').map(placeKey));
   const asked = params.get('session');
   const path = `/v/${versionId}/bootstrap${asked ? `?session=${encodeURIComponent(asked)}` : ''}`;
-  const { data, error, retry } = useLoad(path, bootstrapSchema, tutorView);
+  const { data, error, retry } = useLoad(path, bootstrapSchema, tutorView, saves);
+
+  const sent = state?.sent;
+  const isWaiting = sent && local.has(placeKey(sent));
+  const isSaved = sent && saved.has(placeKey(sent)) && !outbox.some((e) => placeKey(e) === placeKey(sent));
+  const notices = (
+    <>
+      {sent && (isWaiting || isSaved) && (
+        <p role="status" className="saved">
+          {isWaiting
+            ? `Report for ${sent.firstName}, ${SUBJECTS[sent.subject]}, is saved on this device and will send by itself.`
+            : `Report sent for ${sent.firstName}, ${SUBJECTS[sent.subject]}.`}
+        </p>
+      )}
+      <Problems entries={outbox} />
+    </>
+  );
 
   if (!data) {
     return (
       <Screen title="Reports">
+        {notices}
         <Loading error={error} onRetry={retry} />
         {error && asked && (
           <button type="button" className="plain" onClick={() => setParams({})}>
@@ -46,9 +71,11 @@ export function Reports({ versionId, tutorView }: { versionId: number; tutorView
     );
   }
 
-  const waiting = data.reports.filter((r) => ['due', 'missing', 'upcoming'].includes(r.status));
-  const submitted = data.reports.filter((r) => SENT[r.status]);
-  const notDue = data.reports.filter((r) => r.status === 'not_due');
+  const keyOf = (r: Report) => placeKey({ ...r, sessionId: session.id });
+  const isIn = (r: Report) => SENT[r.status] !== undefined || local.has(keyOf(r)) || saved.has(keyOf(r));
+  const waiting = data.reports.filter((r) => !isIn(r) && r.status !== 'not_due');
+  const submitted = data.reports.filter(isIn);
+  const notDue = data.reports.filter((r) => !isIn(r) && r.status === 'not_due');
   const count = waiting.filter((r) => r.status !== 'upcoming').length;
   const missing = waiting.some((r) => r.status === 'missing');
 
@@ -82,11 +109,7 @@ export function Reports({ versionId, tutorView }: { versionId: number; tutorView
         </>
       }
     >
-      {state?.message && (
-        <p role="status" className="saved">
-          {state.message}
-        </p>
-      )}
+      {notices}
       {waiting.length > 0 ? (
         <Rows reports={waiting} sessionId={session.id} />
       ) : (
@@ -95,7 +118,7 @@ export function Reports({ versionId, tutorView }: { versionId: number; tutorView
       {submitted.length > 0 && (
         <section>
           <h2>Submitted</h2>
-          <Rows reports={submitted} sessionId={session.id} />
+          <Rows reports={submitted} sessionId={session.id} local={local} />
         </section>
       )}
       {notDue.length > 0 && (
@@ -124,11 +147,11 @@ function Count({ n, label, tone }: { n: number; label: string; tone: 'red' | 'ye
   );
 }
 
-function Rows({ reports, sessionId }: { reports: Report[]; sessionId: number }) {
+function Rows({ reports, sessionId, local }: { reports: Report[]; sessionId: number; local?: Set<string> }) {
   return (
     <ul className="list">
       {reports.map((r) => {
-        const sent = SENT[r.status];
+        const sent = local?.has(placeKey({ ...r, sessionId })) ? { label: 'Waiting', tone: 'warn' } : SENT[r.status];
         return (
           <li key={`${r.tuteeId} ${r.subject}`}>
             <Link to={`../reports/${sessionId}/${r.tuteeId}/${r.subject}`} className="report-row">

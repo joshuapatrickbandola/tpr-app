@@ -1,6 +1,7 @@
 import type { Me } from '@tpr/shared';
 import { useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
+import { WaitingBar } from './Outbox';
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
 import { Tutees } from './Tutees';
@@ -49,8 +50,9 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
           </button>
         </div>
       )}
+      <WaitingBar account={account} />
       <Routes>
-        {asTutor && <Route path="reports" element={<Reports versionId={version.id} tutorView={tutorView} />} />}
+        {asTutor && <Route path="reports" element={<Reports account={account} versionId={version.id} tutorView={tutorView} />} />}
         {asTutor && (
           <Route
             path="reports/:sessionId/:tuteeId/:subject"

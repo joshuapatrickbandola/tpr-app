@@ -15,7 +15,10 @@ export class ApiError extends Error {
 async function request(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, body === undefined ? { headers } : {
+    // Without a limit, a dying connection could hold up everything waiting to sync.
+    const signal = AbortSignal.timeout(30_000);
+    res = await fetch(`/api${path}`, body === undefined ? { headers, signal } : {
+      signal,
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

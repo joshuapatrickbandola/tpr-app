@@ -40,8 +40,14 @@ async function answers(number: number, changes: Partial<SaveReport> = {}): Promi
     ...changes,
   };
 }
-const send = (entries: unknown[], who = cookie, { sentAt = new Date().toISOString(), v = version } = {}) =>
-  api.post(`/v/${v}/sync`, { sentAt, entries }, who);
+const emails = new Map<string, string>();
+async function signIn(email: string) {
+  const login = await api.signInAs(email);
+  emails.set(login, email);
+  return login;
+}
+const send = (entries: unknown[], who = cookie, { sentAt = new Date().toISOString(), v = version, account = emails.get(who) ?? '' } = {}) =>
+  api.post(`/v/${v}/sync`, { account, sentAt, entries }, who);
 const outcomes = async (res: Response | Promise<Response>) =>
   syncResponseSchema.parse(await (await res).json()).results.map((r) => r.outcome);
 
@@ -60,7 +66,7 @@ beforeAll(async () => {
     `SELECT s.id, s.number FROM sessions s JOIN rounds r ON r.id = s.round_id WHERE r.version_id = ${version}`,
   );
   for (const s of rows) session[s.number] = s.id;
-  cookie = await api.signInAs(TUTOR.email);
+  cookie = await signIn(TUTOR.email);
   tutee = (await one<{ tutee_id: string }>(`SELECT tutee_id FROM assignments WHERE tutor_id = '${TUTOR.id}' ORDER BY tutee_id LIMIT 1`)).tutee_id;
 });
 beforeEach(async () => {
@@ -91,7 +97,7 @@ describe('the form', () => {
     for (const path of [formPath(7, other.tutee_id), formPath(7, tutee, 'english'), formPath(8), formPath(7, 'x'), formPath(7, tutee, 'art')]) {
       expect((await api.get(path, cookie)).status).toBe(404);
     }
-    const deputy = await api.signInAs(STAFF[0]!.email);
+    const deputy = await signIn(STAFF[0]!.email);
     expect((await api.get(formPath(7), deputy)).status).toBe(403);
     expect((await api.get(formPath(7), deputy, { 'X-View': 'tutor' })).status).toBe(404);
   });
@@ -164,7 +170,7 @@ describe('sending a report', () => {
   });
 
   it("doesn't count from another tutor", async () => {
-    const other = await api.signInAs(TUTORS[7]!.email);
+    const other = await signIn(TUTORS[7]!.email);
     expect((await save(7, {}, other)).status).toBe('held');
     expect(await saved()).toBe(0);
   });
@@ -272,7 +278,7 @@ describe('syncing', () => {
     expect(rows[0]!.submitted_at.toISOString().slice(0, 16)).toBe(late.report.submittedAt.slice(0, 16));
     expect(await saved()).toBe(0);
 
-    expect((await save(7, {}, await api.signInAs(TUTORS[80]!.email))).status).toBe('saved');
+    expect((await save(7, {}, await signIn(TUTORS[80]!.email))).status).toBe('saved');
     await api.db.exec('DELETE FROM reports');
     await assign(TUTOR.id);
   });
@@ -300,7 +306,7 @@ describe('syncing', () => {
   it('is only for people who have entered the version', async () => {
     const entries = [await entry(7)];
     expect((await send(entries, '')).status).toBe(401);
-    expect((await send(entries, await api.signInAs('sample.unlisted@student.ateneo.edu'))).status).toBe(404);
+    expect((await send(entries, await signIn('sample.unlisted@student.ateneo.edu'))).status).toBe(404);
     const closed = (await one<{ id: number }>(`SELECT id FROM versions WHERE status = 'closed'`)).id;
     // They were in last term's version too, but this session wasn't.
     expect((await outcomes(send(entries, cookie, { v: closed })))[0]!.status).toBe('refused');
@@ -309,10 +315,15 @@ describe('syncing', () => {
     expect(await saved()).toBe(0);
   });
 
+  it("refuses work that belongs to another account on the same device", async () => {
+    expect((await send([await entry(7)], cookie, { account: TUTORS[2]!.email })).status).toBe(401);
+    expect(await saved()).toBe(0);
+  });
+
   it("doesn't show one person's result to another, or keep report text in it", async () => {
     const mine = await entry(7);
     await send([mine]);
-    expect((await outcomes(send([mine], await api.signInAs(TUTORS[80]!.email))))[0]!.status).toBe('failed');
+    expect((await outcomes(send([mine], await signIn(TUTORS[80]!.email))))[0]!.status).toBe('failed');
     const { rows } = await api.db.query('SELECT DISTINCT result FROM mutations ORDER BY 1');
     expect(JSON.stringify(rows)).not.toContain('note');
   });

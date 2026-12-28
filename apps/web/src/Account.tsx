@@ -1,5 +1,6 @@
 import type { Me } from '@tpr/shared';
 import { Link } from 'react-router';
+import { WaitingBar } from './Outbox';
 
 function roleName({ division, staffKind, readOnly }: Me['versions'][number]): string {
   return `${division ? `${division} ${staffKind}` : 'Tutor'}${readOnly ? ', read only' : ''}`;
@@ -8,6 +9,7 @@ function roleName({ division, staffKind, readOnly }: Me['versions'][number]): st
 export function Account({ me, error, onSignOut }: { me: Me; error: string; onSignOut: () => void }) {
   return (
     <div className="app">
+      <WaitingBar account={me.email} />
       <header className="bar">
         <h1>Account</h1>
         <p className="sub">
