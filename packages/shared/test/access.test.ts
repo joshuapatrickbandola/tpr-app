@@ -22,6 +22,7 @@ const TABLE: Record<Permission, string[]> = {
   manageVersions: ['ERDA deputy'],
   approvePeople: ERDA,
   chooseErdaDeputy: ['ERDA deputy'],
+  editContacts: ['ERDA deputy'],
   createSessions: ERDA,
   seeAllReports: ERDA,
   decideHeldReports: ERDA,

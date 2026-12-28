@@ -165,6 +165,22 @@ it('ends access at once and frees their tutees from today on, except where a rep
   expect(await versionsOf(who.tutor!)).toHaveLength(1);
 });
 
+it('lets only an ERDA deputy fill in contact details, which all of ERDA can read', async () => {
+  const { id } = TUTORS[5]!;
+  const typed = { contactNumber: '0900 555 0100', facebookUrl: 'facebook.com/sample', emergencyName: 'Sample Contact', emergencyContact: '' };
+  const saveAs = async (as: string, v = open, body: object = typed, to = id) => (await call('PUT', `/members/${to}/contact`, body, as, v)).status;
+  for (const as of ['pool', 'dee', 'dlr', 'tutor']) expect(await saveAs(as)).toBe(404);
+  expect(await saveAs('deputy', closed)).toBe(404);
+  expect(await saveAs('deputy', open, { ...typed, facebookUrl: 'javascript:alert(1)' })).toBe(400);
+  expect(await saveAs('deputy', open, typed, '00000000-0000-4000-8009-000000000000')).toBe(404);
+  expect(await rows('SELECT FROM audit_log')).toEqual([]);
+  expect(await saveAs('deputy')).toBe(204);
+  const profile = memberProfileSchema.parse(await (await api.get(`/v/${open}/members/${id}`, who.pool)).json());
+  expect(profile.contact).toEqual({ ...typed, facebookUrl: 'https://facebook.com/sample', emergencyContact: null });
+  expect(await (await api.get(`/v/${open}/members`, who.pool)).text()).not.toContain('0900');
+  expect(await rows('SELECT action, entity_id FROM audit_log')).toEqual([{ action: 'edit_contact', entity_id: id }]);
+});
+
 it('is only for ERDA, in an open version', async () => {
   const request = await ask();
   for (const as of ['tutor', 'dee', 'dlr']) {

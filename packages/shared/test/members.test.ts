@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { canSetRole, memberRoleSchema, type Actor, type MemberRole } from '../src/index.ts';
+import { canSetRole, contactSchema, memberRoleSchema, type Actor, type MemberRole } from '../src/index.ts';
 
 const erda = (staffKind: 'deputy' | 'pool'): Actor => ({ as: 'ERDA', staffKind, readOnly: false });
 const TUTOR: MemberRole = { division: null, staffKind: null };
@@ -27,4 +27,22 @@ it('refuses half a role', () => {
   expect(memberRoleSchema.safeParse({ division: 'DEE', staffKind: null }).success).toBe(false);
   expect(memberRoleSchema.safeParse({ division: null, staffKind: 'pool' }).success).toBe(false);
   expect(memberRoleSchema.safeParse(TUTOR).success).toBe(true);
+});
+
+const contact = (changes: object) => contactSchema.safeParse({ contactNumber: '', facebookUrl: '', emergencyName: '', emergencyContact: '', ...changes });
+
+it('saves empty contact details as nothing, and tidies the rest', () => {
+  expect(contact({}).data).toEqual({ contactNumber: null, facebookUrl: null, emergencyName: null, emergencyContact: null });
+  expect(contact({ contactNumber: ' 0900 555 0100 ', facebookUrl: 'facebook.com/sample.person' }).data).toMatchObject({
+    contactNumber: '0900 555 0100',
+    facebookUrl: 'https://facebook.com/sample.person',
+  });
+  expect(contact({ facebookUrl: 'https://www.facebook.com/profile.php?id=100' }).data?.facebookUrl).toBe('https://www.facebook.com/profile.php?id=100');
+});
+
+it('refuses links that only look like Facebook, and phone numbers with words', () => {
+  for (const facebookUrl of ['javascript:alert(1)', 'https://facebook.com.example.com/a', 'https://facebook.com@example.com/a', 'https://example.com/facebook.com', 'Sample Person', 'facebook.com']) {
+    expect(contact({ facebookUrl }).success).toBe(false);
+  }
+  for (const contactNumber of ['call me', '123']) expect(contact({ contactNumber }).success).toBe(false);
 });

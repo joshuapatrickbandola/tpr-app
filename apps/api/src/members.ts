@@ -1,4 +1,4 @@
-import { canSetRole, isErdaDeputy, manilaDay, type AskedRole, type Member, type MemberList, type MemberProfile, type MemberRole } from '@tpr/shared';
+import { canSetRole, isErdaDeputy, manilaDay, type AskedRole, type Contact, type Member, type MemberList, type MemberProfile, type MemberRole } from '@tpr/shared';
 import { select, type Database } from './database';
 import { listSessions } from './sessions';
 import type { Access } from './tutees';
@@ -29,7 +29,13 @@ async function findMember(db: Database, versionId: number, userId: string): Prom
 export async function getMember(db: Database, versionId: number, userId: string): Promise<MemberProfile | null> {
   const [member, { current }] = await Promise.all([findMember(db, versionId, userId), listSessions(db, versionId, new Date())]);
   if (!member) return null;
-  const tutees = await select<MemberProfile['tutees'][number]>(
+  const contacts = select<Contact>(
+    db,
+    `SELECT contact_number AS "contactNumber", facebook_url AS "facebookUrl", emergency_name AS "emergencyName",
+            emergency_contact AS "emergencyContact" FROM users WHERE id = $1`,
+    [userId],
+  );
+  const assigned = select<MemberProfile['tutees'][number]>(
     db,
     `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", a.subject,
             EXISTS (SELECT FROM reports r WHERE (r.session_id, r.tutee_id, r.subject) = (a.session_id, a.tutee_id, a.subject)) AS "hasReport"
@@ -37,7 +43,26 @@ export async function getMember(db: Database, versionId: number, userId: string)
      WHERE a.session_id = $1 AND a.tutor_id = $2 ORDER BY t.last_name, t.first_name, a.subject`,
     [current?.id ?? null, userId],
   );
-  return { ...member, session: current?.number ?? null, tutees };
+  const [[contact], tutees] = await Promise.all([contacts, assigned]);
+  return { ...member, contact: contact!, session: current?.number ?? null, tutees };
+}
+
+/** Contact details belong to the person, so every version they are in shows the same ones. False when they aren't in this one. */
+export async function saveContact(db: Database, { versionId, userId }: Access, memberId: string, contact: Contact): Promise<boolean> {
+  const saved = await select(
+    db,
+    `WITH saved AS (
+       UPDATE users u SET contact_number = $4, facebook_url = $5, emergency_name = $6, emergency_contact = $7
+       FROM version_members m WHERE m.version_id = $1 AND m.user_id = $2::uuid AND m.removed_at IS NULL AND u.id = m.user_id
+       RETURNING u.id
+     ), logged AS (
+       INSERT INTO audit_log (version_id, user_id, action, entity, entity_id, happened_at)
+       SELECT $1, $3::uuid, 'edit_contact', 'user', id::text, now() FROM saved
+     )
+     SELECT id FROM saved`,
+    [versionId, memberId, userId, contact.contactNumber, contact.facebookUrl, contact.emergencyName, contact.emergencyContact],
+  );
+  return saved.length > 0;
 }
 
 /** Approves a request with the role ERDA chose, or declines it. Someone approved is in at once, because they already used the code. */

@@ -29,6 +29,7 @@ const RULES = {
   manageVersions: { who: ['ERDA'], deputyOnly: true },
   approvePeople: { who: ['ERDA'] },
   chooseErdaDeputy: { who: ['ERDA'], deputyOnly: true },
+  editContacts: { who: ['ERDA'], deputyOnly: true },
   createSessions: { who: ['ERDA'] },
   seeAllReports: { who: ['ERDA'], viewOnly: true },
   decideHeldReports: { who: ['ERDA'] },

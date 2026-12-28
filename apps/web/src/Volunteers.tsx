@@ -1,4 +1,4 @@
-import { canSetRole, memberListSchema, memberProfileSchema, type Actor, type MemberList, type MemberProfile, type MemberRole } from '@tpr/shared';
+import { can, canSetRole, contactSchema, memberListSchema, memberProfileSchema, type Actor, type MemberList, type MemberProfile, type MemberRole } from '@tpr/shared';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { messageOf, send } from './api';
@@ -231,6 +231,7 @@ export function Volunteer({ versionId, actor, account }: { versionId: number; ac
           <dd>{data.joined ? 'Yes' : 'Not yet'}</dd>
         </div>
       </dl>
+      <ContactDetails key={data.id} contact={data.contact} path={path} canEdit={can(actor, 'editContacts')} onChange={() => setChanges((n) => n + 1)} />
       {data.session !== null && (
         <section>
           <h2>Session {data.session} tutees</h2>
@@ -256,6 +257,105 @@ export function Volunteer({ versionId, actor, account }: { versionId: number; ac
         <p className="mute">Only an ERDA deputy can change or remove an ERDA deputy.</p>
       )}
     </Screen>
+  );
+}
+
+const CONTACT = [
+  { field: 'contactNumber', label: 'Contact number', type: 'tel', max: 30 },
+  { field: 'facebookUrl', label: 'Facebook link', type: 'text', max: 300 },
+  { field: 'emergencyName', label: 'Emergency contact name', type: 'text', max: 100 },
+  { field: 'emergencyContact', label: 'Emergency contact number', type: 'tel', max: 30 },
+] as const;
+
+interface ContactProps {
+  contact: MemberProfile['contact'];
+  path: string;
+  canEdit: boolean;
+  onChange: () => void;
+}
+
+function ContactDetails({ contact, path, canEdit, onChange }: ContactProps) {
+  const [typed, setTyped] = useState<Record<(typeof CONTACT)[number]['field'], string>>(); // only while editing
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  function edit() {
+    const { contactNumber, facebookUrl, emergencyName, emergencyContact } = contact;
+    setProblem('');
+    setTyped({ contactNumber: contactNumber ?? '', facebookUrl: facebookUrl ?? '', emergencyName: emergencyName ?? '', emergencyContact: emergencyContact ?? '' });
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const checked = contactSchema.safeParse(typed);
+    if (!checked.success) return setProblem(checked.error.issues[0]!.message);
+    setBusy(true);
+    setProblem('');
+    try {
+      await send(`${path}/contact`, typed, 'PUT');
+      setTyped(undefined);
+      onChange();
+    } catch (failure) {
+      setProblem(messageOf(failure));
+    }
+    setBusy(false);
+  }
+
+  if (typed) {
+    return (
+      <form onSubmit={(e) => void save(e)}>
+        {CONTACT.map(({ field, label, type, max }) => (
+          <label key={field}>
+            {label}
+            <input type={type} value={typed[field]} maxLength={max} autoComplete="off" onChange={(e) => setTyped({ ...typed, [field]: e.target.value })} />
+          </label>
+        ))}
+        <p role="alert" className="error" hidden={!problem}>
+          {problem}
+        </p>
+        <div className="two">
+          <button type="submit" disabled={busy}>
+            Save
+          </button>
+          <button type="button" className="alt" disabled={busy} onClick={() => setTyped(undefined)}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    );
+  }
+  const { contactNumber, facebookUrl, emergencyName, emergencyContact } = contact;
+  return (
+    <section>
+      <h2>Contact details</h2>
+      <dl>
+        <div>
+          <dt>Contact</dt>
+          <dd>{contactNumber ?? 'Not set'}</dd>
+        </div>
+        <div>
+          <dt>Facebook</dt>
+          <dd>
+            {facebookUrl ? (
+              <a href={facebookUrl} target="_blank" rel="noreferrer">
+                Open profile
+              </a>
+            ) : (
+              'Not set'
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Emergency</dt>
+          <dd>{[emergencyName, emergencyContact].filter(Boolean).join(', ') || 'Not set'}</dd>
+        </div>
+      </dl>
+      {canEdit && (
+        <button type="button" className="plain" onClick={edit}>
+          Edit contact details
+        </button>
+      )}
+    </section>
   );
 }
 

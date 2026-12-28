@@ -4,6 +4,7 @@ import {
   assignSchema,
   can,
   cleanPhoto,
+  contactSchema,
   createSessionSchema,
   decideHeldSchema,
   decideRequestSchema,
@@ -40,7 +41,7 @@ import { moveGroup } from './groups';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
-import { addMember, decideRequest, getMember, listMembers, setRole, type MemberProblem } from './members';
+import { addMember, decideRequest, getMember, listMembers, saveContact, setRole, type MemberProblem } from './members';
 import { listMyModules } from './modules';
 import { getOverview } from './overview';
 import { openPhoto, removePhoto, savePhoto } from './photos';
@@ -373,6 +374,14 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     const body = memberRoleSchema.safeParse(((await c.req.json().catch(() => null)) as { role?: unknown } | null)?.role);
     if (!body.success) return c.json(NOT_VALID, 400);
     return answer(c, await setRole(db, access, c.req.param('id').toLowerCase(), body.data));
+  });
+
+  version.put(`/members/:id{${UUID}}/contact`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'editContacts')) return c.json(NOT_FOUND, 404);
+    const body = contactSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    return answer(c, (await saveContact(db, access, c.req.param('id').toLowerCase(), body.data)) ? null : 'missing');
   });
 
   version.delete(`/members/:id{${UUID}}`, async (c) => {
