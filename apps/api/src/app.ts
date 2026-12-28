@@ -1,24 +1,28 @@
 import {
   actorFor,
+  addMemberSchema,
   assignSchema,
   can,
   cleanPhoto,
   createSessionSchema,
   decideHeldSchema,
+  decideRequestSchema,
   fileKindSchema,
   googleSignInSchema,
+  isAllowedEmail,
   joinRequestSchema,
   joinSchema,
   LARGEST_PDF,
   LARGEST_PHOTO,
   looksLikePdf,
+  memberRoleSchema,
   moveGroupSchema,
   recordAssessmentSchema,
   resolveCommentSchema,
   syncRequestSchema,
   type SignInStart,
 } from '@tpr/shared';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import type { JWTVerifyGetKey } from 'jose';
@@ -36,6 +40,7 @@ import { moveGroup } from './groups';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
+import { addMember, decideRequest, getMember, listMembers, setRole, type MemberProblem } from './members';
 import { listMyModules } from './modules';
 import { getOverview } from './overview';
 import { openPhoto, removePhoto, savePhoto } from './photos';
@@ -71,6 +76,13 @@ const CODE_ERRORS = {
   wrong: { status: 404, error: "That code doesn't match an open version. Check it with your ERDA." },
   too_many: { status: 429, error: 'Too many tries. Wait 15 minutes, then try again.' },
 } as const;
+
+const MEMBER_ERRORS: Record<MemberProblem, { status: 404 | 409; error: string }> = {
+  missing: { status: 404, error: 'Someone may have changed this already. Go back and open it again.' },
+  deputy_only: { status: 409, error: 'Only an ERDA deputy can do this.' },
+  last_deputy: { status: 409, error: 'This version needs an ERDA deputy who has joined. Choose another one first.' },
+  listed: { status: 409, error: 'This person is already on the list.' },
+};
 
 export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) => Database) {
   const app = new Hono<AppEnv>().basePath('/api');
@@ -329,6 +341,52 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     if (!body.success) return c.json(NOT_VALID, 400);
     const problem = await moveGroup(db, access, c.req.param('id').toLowerCase(), body.data);
     return problem ? c.json({ error: problem.error }, problem.missing ? 404 : 409) : c.body(null, 204);
+  });
+
+  const answer = (c: Context<AppEnv>, problem: MemberProblem | null) =>
+    problem ? c.json({ error: MEMBER_ERRORS[problem].error }, MEMBER_ERRORS[problem].status) : c.body(null, 204);
+
+  version.get('/members', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'approvePeople') ? c.json(await listMembers(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.put('/members', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'approvePeople')) return c.json(NOT_FOUND, 404);
+    const body = addMemberSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    const domain = c.env.ALLOWED_EMAIL_DOMAIN;
+    if (!isAllowedEmail(body.data.email, domain)) return c.json({ error: `Use their @${domain} email.` }, 400);
+    return answer(c, await addMember(db, access, body.data));
+  });
+
+  version.get(`/members/:id{${UUID}}`, async (c) => {
+    const { db, access } = c.var;
+    const member = can(access.actor, 'approvePeople') && (await getMember(db, access.versionId, c.req.param('id').toLowerCase()));
+    return member ? c.json(member) : c.json(NOT_FOUND, 404);
+  });
+
+  version.put(`/members/:id{${UUID}}`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'approvePeople')) return c.json(NOT_FOUND, 404);
+    const body = memberRoleSchema.safeParse(((await c.req.json().catch(() => null)) as { role?: unknown } | null)?.role);
+    if (!body.success) return c.json(NOT_VALID, 400);
+    return answer(c, await setRole(db, access, c.req.param('id').toLowerCase(), body.data));
+  });
+
+  version.delete(`/members/:id{${UUID}}`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'approvePeople')) return c.json(NOT_FOUND, 404);
+    return answer(c, await setRole(db, access, c.req.param('id').toLowerCase(), null));
+  });
+
+  version.patch(`/requests/:id{${UUID}}`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'approvePeople')) return c.json(NOT_FOUND, 404);
+    const body = decideRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    return answer(c, await decideRequest(db, access, c.req.param('id').toLowerCase(), body.data.role));
   });
 
   version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));

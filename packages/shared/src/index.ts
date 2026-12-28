@@ -10,6 +10,7 @@ export * from './files.ts';
 export * from './heldReports.ts';
 export * from './join.ts';
 export * from './lessons.ts';
+export * from './members.ts';
 export * from './modules.ts';
 export * from './overview.ts';
 export * from './photos.ts';

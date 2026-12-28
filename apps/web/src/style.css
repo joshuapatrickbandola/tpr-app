@@ -319,3 +319,17 @@ section ol { margin-bottom: 8px; }
 .pdf canvas { display: block; width: 100%; border: 0.5px solid var(--divider); }
 .pdf figcaption { margin-top: 4px; color: var(--black-3); font-size: 12px; text-align: center; }
 .app:has(.pdf) { max-width: 860px; }
+
+/* People */
+.request { display: grid; gap: 10px; padding: 12px 6px; border-bottom: 0.5px solid var(--divider); }
+.request .field { font-size: 12px; }
+a.button {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  border-radius: 8px;
+  background: var(--black-1);
+  color: var(--white-1);
+  font-weight: 600;
+  text-decoration: none;
+}

@@ -32,6 +32,8 @@ export const overviewSchema = z.object({
   assessments: z.number(),
   /** Reports for reassigned tutees that ERDA hasn't decided on, from any session. */
   held: z.number(),
+  /** People waiting for ERDA to let them in. */
+  requests: z.number(),
   /** Comments from tutors that aren't resolved. */
   comments: z.number(),
 });

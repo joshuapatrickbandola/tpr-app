@@ -19,6 +19,7 @@ import { FollowUps, Refreshers, Today } from './Today';
 import { Tutees } from './Tutees';
 import { TuteeReportScreen } from './TuteeReportScreen';
 import { TuteeScreen } from './TuteeScreen';
+import { AddVolunteer, Volunteer, Volunteers } from './Volunteers';
 
 const TUTEES = {
   to: 'tutees',
@@ -36,7 +37,7 @@ const ERDA_TABS = [
   { to: 'today', label: 'Today', icon: 'M3 11l9-8 9 8v10H3z' },
   { ...STAFF_TABS[0]!, label: 'Attend' },
   { ...STAFF_TABS[1]!, label: 'Assign' },
-  TUTEES,
+  { ...TUTEES, label: 'People' },
   { to: 'more', label: 'More', icon: 'M4 6h16M4 12h16M4 18h16' },
 ];
 const TUTOR_TABS = [
@@ -65,6 +66,7 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
   const actor = actorFor(version, tutorView);
   const runsSession = actor !== null && can(actor, 'takeAttendance');
   const isErda = actor !== null && can(actor, 'createSessions');
+  const managesPeople = actor !== null && can(actor, 'approvePeople');
   const seesModules = !asTutor && actor !== null && can(actor, 'seeModuleResults');
   const tabs = asTutor ? TUTOR_TABS : isErda ? ERDA_TABS : runsSession ? STAFF_TABS : version.division === 'DLR' ? DLR_TABS : [];
   const fromMore = isErda ? `/v/${version.id}/more` : undefined;
@@ -121,7 +123,10 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {isErda && <Route path="held-reports" element={<HeldReports versionId={version.id} />} />}
         {isErda && <Route path="held-reports/:heldId" element={<HeldReportScreen versionId={version.id} />} />}
         {isErda && <Route path="groups" element={<Groups account={account} versionId={version.id} />} />}
-        <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} />} />
+        <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} withVolunteers={managesPeople} />} />
+        {managesPeople && <Route path="tutees/volunteers" element={<Volunteers versionId={version.id} actor={actor} />} />}
+        {managesPeople && <Route path="tutees/volunteers/new" element={<AddVolunteer versionId={version.id} actor={actor} />} />}
+        {managesPeople && <Route path="tutees/volunteers/:memberId" element={<Volunteer versionId={version.id} actor={actor} account={account} />} />}
         <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
         <Route
           path="tutees/:tuteeId/reports/:sessionId/:subject"
