@@ -148,7 +148,7 @@ export function SyllabusModuleScreen({ versionId, canUpload }: { versionId: numb
       <Results data={data} module={module} />
       <section>
         <h2>Files</h2>
-        <Files versionId={versionId} moduleId={module.id} files={module.files} {...(canUpload && { onChange: () => setUploads((n) => n + 1) })} />
+        <Files versionId={versionId} module={module} {...(canUpload && { onChange: () => setUploads((n) => n + 1) })} />
       </section>
       <section>
         <h2>What tutees learn</h2>

@@ -68,6 +68,11 @@ export async function send(path: string, body: unknown = {}, method: 'POST' | 'P
   await request(path, body, {}, method);
 }
 
+/** Loads a PDF. It gets longer, because the file can be large. */
+export async function getFile(path: string): Promise<ArrayBuffer> {
+  return (await request(path, undefined, {}, 'GET', 300)).arrayBuffer();
+}
+
 /** Sends a PDF. It gets longer, because the file can be large. */
 export async function upload(path: string, file: Blob): Promise<void> {
   await request(path, file, {}, 'POST', 300);

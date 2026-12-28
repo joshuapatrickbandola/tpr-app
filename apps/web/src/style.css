@@ -309,3 +309,10 @@ section ol { margin-bottom: 8px; }
 
 /* Comments */
 .typed { overflow-wrap: anywhere; white-space: pre-line; }
+
+/* PDF viewer */
+.pdf { display: grid; gap: 16px; }
+.pdf figure { margin: 0; }
+.pdf canvas { display: block; width: 100%; border: 0.5px solid var(--divider); }
+.pdf figcaption { margin-top: 4px; color: var(--black-3); font-size: 12px; text-align: center; }
+.app:has(.pdf) { max-width: 860px; }

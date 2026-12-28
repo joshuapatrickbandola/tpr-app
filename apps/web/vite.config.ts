@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { offlineApp } from './offlineApp';
+import { offlineApp, pdfDecoders } from './offlineApp';
 
 const server = {
   port: 5173,
@@ -9,4 +9,4 @@ const server = {
   headers: { 'Referrer-Policy': 'no-referrer-when-downgrade' }, // Google asks for this on http://localhost
 };
 
-export default defineConfig({ plugins: [react(), offlineApp()], server, preview: server });
+export default defineConfig({ plugins: [react(), pdfDecoders(), offlineApp()], server, preview: server });

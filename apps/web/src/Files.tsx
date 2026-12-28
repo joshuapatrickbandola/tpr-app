@@ -1,19 +1,26 @@
 import { FILE_KINDS, LARGEST_PDF, looksLikePdf, type FileKind, type ModuleFiles } from '@tpr/shared';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { messageOf, upload } from './api';
+import { savedPdfs } from './pdfs';
+import type { PdfLinkState } from './PdfScreen';
 
 const NAMES: Record<FileKind, string> = { tutor_copy: "Tutor's copy", student_copy: "Student's copy", play_activity: 'Play-based activity' };
 
 interface Props {
   versionId: number;
-  moduleId: number;
-  files: ModuleFiles;
+  module: { id: number; title: string; files: ModuleFiles };
+  /** For tutors, whose PDFs are kept on the device. */
+  account?: string;
   /** Called after an upload. Leave out for people who can only read. */
   onChange?: () => void;
 }
 
 /** A module's PDFs, with an upload button for DLR and ERDA. */
-export function Files({ versionId, moduleId, files, onChange }: Props) {
+export function Files({ versionId, module, account, onChange }: Props) {
+  const { files } = module;
+  const saved = useLiveQuery(() => (account ? savedPdfs({ account, versionId }) : undefined), [account, versionId]);
   const [busy, setBusy] = useState<FileKind>();
   const [problem, setProblem] = useState('');
 
@@ -24,7 +31,7 @@ export function Files({ versionId, moduleId, files, onChange }: Props) {
     try {
       if (!looksLikePdf(new Uint8Array(await file.slice(0, 1024).arrayBuffer()))) setProblem('Choose a PDF file.');
       else {
-        await upload(`/v/${versionId}/modules/${moduleId}/files?kind=${kind}`, file);
+        await upload(`/v/${versionId}/modules/${module.id}/files?kind=${kind}`, file);
         onChange?.();
       }
     } catch (failure) {
@@ -42,12 +49,25 @@ export function Files({ versionId, moduleId, files, onChange }: Props) {
             <li key={kind} className="report-row">
               <span className="grow">
                 {NAMES[kind]}
-                <span className="row-sub">{busy === kind ? 'Uploading. Keep this page open.' : file ? `PDF, added ${dayOf(file.uploadedAt)}` : 'No PDF yet'}</span>
+                <span className="row-sub">
+                  {busy === kind
+                    ? 'Uploading. Keep this page open.'
+                    : !file
+                      ? 'No PDF yet'
+                      : saved?.has(file.id)
+                        ? 'Saved on this device, opens offline'
+                        : `PDF, added ${dayOf(file.uploadedAt)}`}
+                </span>
               </span>
               {file && (
-                <a className="plain" href={`/api/v/${versionId}/files/${file.id}`} target="_blank" rel="noreferrer" aria-label={`Open ${NAMES[kind]}`}>
+                <Link
+                  className="plain"
+                  to={`/v/${versionId}/modules/${module.id}/files/${file.id}`}
+                  state={{ title: NAMES[kind], module: module.title } satisfies PdfLinkState}
+                  aria-label={`Open ${NAMES[kind]}`}
+                >
                   Open
-                </a>
+                </Link>
               )}
               {onChange && <Choose name={NAMES[kind]} replaces={file !== undefined} disabled={busy !== undefined} onChoose={(chosen) => void add(kind, chosen)} />}
             </li>

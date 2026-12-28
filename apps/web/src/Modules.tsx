@@ -5,6 +5,7 @@ import { modulesPath } from './cache';
 import { Files } from './Files';
 import { SUBJECTS } from './labels';
 import { Problems, useOutbox } from './Outbox';
+import { savePdfs } from './pdfs';
 import { Loading, Screen } from './Screen';
 import { feedbackKey, isFeedback, readFeedback, submitFeedback, writeFeedbackDraft, type FeedbackEntry, type FeedbackPlace } from './store';
 import { newestOwn, sync, useSync } from './sync';
@@ -18,7 +19,12 @@ interface Props {
 
 function useMyModules({ account, versionId, tutorView }: Props) {
   const { saves } = useSync();
-  return useLoad(modulesPath(versionId), myModulesSchema, tutorView, { refresh: saves, offline: { account, versionId } });
+  const loaded = useLoad(modulesPath(versionId), myModulesSchema, tutorView, { refresh: saves, offline: { account, versionId } });
+  const { data, saved } = loaded;
+  useEffect(() => {
+    if (data && !saved) void savePdfs({ account, versionId }, data);
+  }, [data, saved, account, versionId]);
+  return loaded;
 }
 
 /** T4 */
@@ -97,7 +103,7 @@ export function ModuleScreen(props: Props) {
     <Screen title={module.title} sub={`${SUBJECTS[module.subject]} module ${module.number}`} back={back}>
       <section>
         <h2>Review the material</h2>
-        <Files versionId={versionId} moduleId={module.id} files={module.files} />
+        <Files versionId={versionId} module={module} account={account} />
       </section>
       <section>
         <h2>What tutees learn</h2>

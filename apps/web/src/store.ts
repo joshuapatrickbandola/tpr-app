@@ -69,6 +69,15 @@ export interface CachedAnswer {
   savedAt: number;
 }
 
+/** A module PDF kept for opening with no internet. */
+export interface SavedPdf {
+  account: string;
+  versionId: number;
+  fileId: number;
+  data: ArrayBuffer;
+  savedAt: number;
+}
+
 const PLACE = '[account+versionId+sessionId+tuteeId+subject]';
 
 export class Store extends Dexie {
@@ -76,6 +85,7 @@ export class Store extends Dexie {
   declare outbox: Table<OutboxEntry, number, Omit<ReportEntry, 'seq'> | Omit<MarkEntry, 'seq'> | Omit<FeedbackEntry, 'seq'> | Omit<CommentEntry, 'seq'>>;
   declare feedbackDrafts: Table<FeedbackPlace & FeedbackDraft>;
   declare commentDrafts: Table<Pick<Place, 'account' | 'versionId'> & CommentDraft>;
+  declare pdfs: Table<SavedPdf, [string, number, number]>;
   declare cache: Table<CachedAnswer>;
 
   constructor(name = 'tpr') {
@@ -84,6 +94,7 @@ export class Store extends Dexie {
     this.version(2).stores({ cache: '[account+versionId+path]' });
     this.version(3).stores({ feedbackDrafts: '[account+versionId+roundId+moduleId]' });
     this.version(4).stores({ commentDrafts: '[account+versionId]' });
+    this.version(5).stores({ pdfs: '[account+versionId+fileId]' });
   }
 }
 export const store = new Store();

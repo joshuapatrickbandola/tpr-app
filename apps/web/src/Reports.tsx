@@ -7,6 +7,7 @@ import { commentsPath, modulesPath, prepareSession, remember, sessionPath, times
 import { groupCode, longDate, SENT, SUBJECTS, TIERS } from './labels';
 import { InstallHint } from './install';
 import { Problems, useOutbox } from './Outbox';
+import { savePdfs } from './pdfs';
 import { Count, Loading, Screen } from './Screen';
 import { isFeedback, isReport, placeKey } from './store';
 import { useSync } from './sync';
@@ -43,9 +44,14 @@ export function Reports({ account, versionId, tutorView }: { account: string; ve
     if (data && !isCopy) {
       void prepareSession({ account, versionId }, data, (path) => get(path, reportFormSchema, tutorView));
       // So the other tabs open with no internet too.
-      for (const [path, schema] of [[modulesPath(versionId), myModulesSchema], [commentsPath(versionId), myCommentsSchema]] as const) {
-        get<unknown>(path, schema, tutorView).then((list) => remember({ account, versionId, path }, list), () => undefined);
-      }
+      const place = { account, versionId };
+      const comments = commentsPath(versionId);
+      get(comments, myCommentsSchema, tutorView).then((list) => remember({ ...place, path: comments }, list), () => undefined);
+      const modules = modulesPath(versionId);
+      get(modules, myModulesSchema, tutorView).then(async (list) => {
+        await remember({ ...place, path: modules }, list);
+        await savePdfs(place, list);
+      }, () => undefined);
     }
   }, [data, isCopy, account, versionId, tutorView]);
 

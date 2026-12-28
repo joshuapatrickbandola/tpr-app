@@ -70,16 +70,14 @@ export async function load<T>(
 
 /** Deletes copies this person shouldn't have any more. Unsent reports and drafts stay. */
 export function keepOnly(account: string, versionIds: number[], db = store): Promise<void> {
-  return quietly(
-    db.cache
-      .filter((row) => row.path !== ME.path && (row.account !== account || !versionIds.includes(row.versionId) || row.savedAt < Date.now() - KEEP))
-      .delete(),
-  );
+  const isOld = (row: { account: string; versionId: number; savedAt: number }) =>
+    row.account !== account || !versionIds.includes(row.versionId) || row.savedAt < Date.now() - KEEP;
+  return quietly(Promise.all([db.cache.filter((row) => row.path !== ME.path && isOld(row)).delete(), db.pdfs.filter(isOld).delete()]));
 }
 
 /** For signing out. Unsent reports and drafts stay for that account. */
 export function clearCopies(db = store): Promise<void> {
-  return quietly(db.cache.clear());
+  return quietly(Promise.all([db.cache.clear(), db.pdfs.clear()]));
 }
 
 export function sessionPath(versionId: number, sessionId?: string | number): string {

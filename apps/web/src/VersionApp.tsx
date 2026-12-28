@@ -10,6 +10,7 @@ import { Modules, ModuleScreen } from './Modules';
 import { More } from './More';
 import { HeldReports, HeldReportScreen } from './HeldReports';
 import { WaitingBar } from './Outbox';
+import { PdfScreen } from './PdfScreen';
 import { Reports } from './Reports';
 import { ReportScreen } from './ReportScreen';
 import { Sessions } from './Sessions';
@@ -105,6 +106,9 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {seesModules && <Route path="modules" element={<SyllabusScreen versionId={version.id} back={fromMore} />} />}
         {seesModules && <Route path="modules/:moduleId" element={<SyllabusModuleScreen versionId={version.id} canUpload={can(actor, 'uploadModuleFiles')} />} />}
         {seesModules && <Route path="feedback" element={<FeedbackScreen versionId={version.id} back={fromMore} />} />}
+        {(asTutor || seesModules) && (
+          <Route path="modules/:moduleId/files/:fileId" element={<PdfScreen account={account} versionId={version.id} />} />
+        )}
         {runsSession && <Route path="attendance" element={<Attendance account={account} versionId={version.id} />} />}
         {runsSession && <Route path="assignments" element={<Assignments account={account} versionId={version.id} />} />}
         {isErda && <Route path="today" element={<Today account={account} versionId={version.id} />} />}
