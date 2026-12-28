@@ -28,14 +28,17 @@ async function request(path: string, body?: unknown, headers: Record<string, str
   throw new ApiError(problem.success ? problem.data.error : OFFLINE, res.status);
 }
 
-/** `tutorView` asks the server to treat staff as a tutor. */
-export async function get<T>(path: string, schema: ZodType<T>, tutorView = false): Promise<T> {
-  const headers: Record<string, string> = tutorView ? { 'X-View': 'tutor' } : {};
-  return schema.parse(await (await request(path, undefined, headers)).json());
+function viewHeader(tutorView: boolean): Record<string, string> {
+  return tutorView ? { 'X-View': 'tutor' } : {};
 }
 
-export async function post<T>(path: string, body: unknown, schema: ZodType<T>): Promise<T> {
-  return schema.parse(await (await request(path, body)).json());
+/** `tutorView` asks the server to treat staff as a tutor. */
+export async function get<T>(path: string, schema: ZodType<T>, tutorView = false): Promise<T> {
+  return schema.parse(await (await request(path, undefined, viewHeader(tutorView))).json());
+}
+
+export async function post<T>(path: string, body: unknown, schema: ZodType<T>, tutorView = false): Promise<T> {
+  return schema.parse(await (await request(path, body, viewHeader(tutorView))).json());
 }
 
 /** For changes that send nothing back. */

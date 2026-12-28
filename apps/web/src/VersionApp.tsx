@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
 import { AccessCheck } from './AccessCheck';
 import { Reports } from './Reports';
+import { ReportScreen } from './ReportScreen';
 
 const TUTOR_TABS = [
   { to: 'reports', label: 'Reports', icon: 'M5 3h12v18H5zM8 8h6M8 12h6M8 16h3' },
@@ -14,14 +15,14 @@ const TUTOR_TABS = [
 ];
 
 /** The app inside one version. Staff can switch between their division and their own tutoring. */
-export function VersionApp({ versions }: { versions: Me['versions'] }) {
+export function VersionApp({ me }: { me: Me }) {
   const { versionId } = useParams();
-  const version = versions.find((v) => String(v.id) === versionId);
+  const version = me.versions.find((v) => String(v.id) === versionId);
   if (!version) return <Navigate to="/" replace />;
-  return <Inside key={version.id} version={version} />;
+  return <Inside key={version.id} version={version} account={me.email} />;
 }
 
-function Inside({ version }: { version: Me['versions'][number] }) {
+function Inside({ version, account }: { version: Me['versions'][number]; account: string }) {
   const navigate = useNavigate();
   const storageKey = `tpr.tutorView.${version.id}`;
   const canSwitch = version.division !== null && !version.readOnly;
@@ -48,6 +49,12 @@ function Inside({ version }: { version: Me['versions'][number] }) {
       )}
       <Routes>
         {asTutor && <Route path="reports" element={<Reports versionId={version.id} tutorView={tutorView} />} />}
+        {asTutor && (
+          <Route
+            path="reports/:sessionId/:tuteeId/:subject"
+            element={<ReportScreen account={account} versionId={version.id} tutorView={tutorView} />}
+          />
+        )}
         <Route path="tutees" element={<AccessCheck key={String(tutorView)} version={version} tutorView={tutorView} />} />
         <Route path="*" element={<Navigate to={`/v/${version.id}/${asTutor ? 'reports' : 'tutees'}`} replace />} />
       </Routes>

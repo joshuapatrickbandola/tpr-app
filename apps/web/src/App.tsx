@@ -76,7 +76,7 @@ export function App() {
   const home = `/v/${me.versions[0]!.id}`; // open versions come first
   return (
     <Routes>
-      <Route path="/v/:versionId/*" element={<VersionApp versions={me.versions} />} />
+      <Route path="/v/:versionId/*" element={<VersionApp me={me} />} />
       <Route path="/account" element={<Account me={me} error={error} onSignOut={() => void signOut()} />} />
       <Route
         path="/join"

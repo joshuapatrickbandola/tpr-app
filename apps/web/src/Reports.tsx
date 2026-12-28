@@ -1,25 +1,12 @@
-import { bootstrapSchema, hasStarted, type Bootstrap, type ReportStatus } from '@tpr/shared';
-import { useSearchParams } from 'react-router';
+import { bootstrapSchema, hasStarted, type Bootstrap } from '@tpr/shared';
+import { Link, useLocation, useSearchParams } from 'react-router';
 import arrow from './assets/dropdown-arrow.svg';
+import { groupCode, longDate, SENT, SUBJECTS, TIERS } from './labels';
 import { Loading, Screen } from './Screen';
 import { useLoad } from './useLoad';
 
 type Session = Bootstrap['sessions'][number];
 type Report = Bootstrap['reports'][number];
-
-const SUBJECTS = { math: 'Math', english: 'English' };
-const TIERS = { foundational: 'Foundational', basic: 'Basic', intermediate: 'Intermediate', advanced: 'Advanced' };
-const SENT: Partial<Record<ReportStatus, { label: string; tone: string }>> = {
-  on_time: { label: 'On time', tone: 'ok' },
-  extended: { label: 'Extended', tone: 'warn' },
-  late: { label: 'Late', tone: 'bad' },
-};
-
-/** "January 16, 2027" from "2027-01-16", whatever the phone's time zone is. */
-function longDate(day: string, year = true): string {
-  const options: Intl.DateTimeFormatOptions = { month: 'long', day: 'numeric', timeZone: 'UTC' };
-  return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', year ? { ...options, year: 'numeric' } : options);
-}
 
 function deadlineNote(session: Session, now: Date): string {
   const times = { heldOn: session.heldOn, dueAt: new Date(session.dueAt), extendedUntil: new Date(session.extendedUntil) };
@@ -32,6 +19,7 @@ function deadlineNote(session: Session, now: Date): string {
 /** T1 */
 export function Reports({ versionId, tutorView }: { versionId: number; tutorView: boolean }) {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation() as { state: { message?: string } | null };
   const asked = params.get('session');
   const path = `/v/${versionId}/bootstrap${asked ? `?session=${encodeURIComponent(asked)}` : ''}`;
   const { data, error, retry } = useLoad(path, bootstrapSchema, tutorView);
@@ -94,21 +82,26 @@ export function Reports({ versionId, tutorView }: { versionId: number; tutorView
         </>
       }
     >
+      {state?.message && (
+        <p role="status" className="saved">
+          {state.message}
+        </p>
+      )}
       {waiting.length > 0 ? (
-        <Rows reports={waiting} />
+        <Rows reports={waiting} sessionId={session.id} />
       ) : (
         <p>{data.reports.length > 0 ? 'Every tutee report is in.' : 'You had no tutees assigned in this session.'}</p>
       )}
       {submitted.length > 0 && (
         <section>
           <h2>Submitted</h2>
-          <Rows reports={submitted} />
+          <Rows reports={submitted} sessionId={session.id} />
         </section>
       )}
       {notDue.length > 0 && (
         <section>
           <h2>Not due, someone was absent</h2>
-          <Rows reports={notDue} />
+          <Rows reports={notDue} sessionId={session.id} />
         </section>
       )}
     </Screen>
@@ -131,22 +124,23 @@ function Count({ n, label, tone }: { n: number; label: string; tone: 'red' | 'ye
   );
 }
 
-function Rows({ reports }: { reports: Report[] }) {
+function Rows({ reports, sessionId }: { reports: Report[]; sessionId: number }) {
   return (
     <ul className="list">
       {reports.map((r) => {
         const sent = SENT[r.status];
         return (
-          <li key={`${r.tuteeId} ${r.subject}`} className="report-row">
+          <li key={`${r.tuteeId} ${r.subject}`}>
+            <Link to={`../reports/${sessionId}/${r.tuteeId}/${r.subject}`} className="report-row">
             <span className="grow">
               {r.lastName}, {r.firstName}
               <span className="row-sub">
-                Group {r.subject === 'math' ? 'M' : 'E'}
-                {r.group}: {r.tier ? TIERS[r.tier] : 'No tier yet'}
+                Group {groupCode(r.subject, r.group)}: {r.tier ? TIERS[r.tier] : 'No tier yet'}
               </span>
             </span>
             {sent && <span className={`status ${sent.tone}`}>{sent.label}</span>}
             <span className="subject">{SUBJECTS[r.subject]}</span>
+            </Link>
           </li>
         );
       })}

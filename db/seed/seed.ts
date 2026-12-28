@@ -1,5 +1,5 @@
 import { cohortOf, sessionDeadlines, standardPath, tableOf, tiersFor, type Grade, type Subject } from '@tpr/shared';
-import { EXCLUSIVE, FORM_OPTIONS } from './formOptions.ts';
+import { EXCLUSIVE, FORM_OPTIONS, NEEDS_ASSIGNMENTS } from './formOptions.ts';
 import { MODULES } from './modules.ts';
 import { STAFF, TUTEES, TUTORS, type SampleTutee } from './people.ts';
 
@@ -109,6 +109,7 @@ async function addVersion(db: Database, plan: VersionPlan): Promise<void> {
         label,
         sort,
         exclusive: EXCLUSIVE.includes(label),
+        needs_assignments: label === NEEDS_ASSIGNMENTS,
       })),
     ),
   );

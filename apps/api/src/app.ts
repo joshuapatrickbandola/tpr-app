@@ -1,4 +1,4 @@
-import { actorFor, can, googleSignInSchema, joinRequestSchema, joinSchema, type SignInStart } from '@tpr/shared';
+import { actorFor, can, googleSignInSchema, joinRequestSchema, joinSchema, saveReportSchema, type SignInStart } from '@tpr/shared';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
@@ -9,6 +9,7 @@ import type { Database } from './database';
 import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
+import { getReportForm, saveReport } from './reports';
 import { getTutee, listTutees, openPrivateDetails, type Access } from './tutees';
 
 export interface Env {
@@ -26,6 +27,7 @@ const NONCE_COOKIE = 'tpr_nonce';
 const NONCE_SECONDS = 60 * 60;
 const NOT_FOUND = { error: 'Not found.' };
 const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
+const TUTOR_ONLY = { error: 'Switch to your tutor view first.' };
 const TRY_AGAIN = "Sign-in didn't work. Please try again.";
 const CODE_ERRORS = {
   wrong: { status: 404, error: "That code doesn't match an open version. Check it with your ERDA." },
@@ -140,11 +142,33 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   // For now this holds a tutor's own work. Division screens add theirs later.
   version.get('/bootstrap', async (c) => {
     const { db, access } = c.var;
-    if (!can(access.actor, 'fileAsTutor')) return c.json({ error: 'Switch to your tutor view first.' }, 403);
+    if (!can(access.actor, 'fileAsTutor')) return c.json(TUTOR_ONLY, 403);
     const asked = c.req.query('session');
     if (asked !== undefined && !/^[0-9]{1,9}$/.test(asked)) return c.json(NOT_FOUND, 404);
     const work = await bootstrap(db, access, asked === undefined ? null : Number(asked));
     return work ? c.json(work) : c.json(NOT_FOUND, 404);
+  });
+
+  version.get(`/reports/:sessionId{[0-9]{1,9}}/:tuteeId{${UUID}}/:subject{math|english}`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'fileAsTutor')) return c.json(TUTOR_ONLY, 403);
+    const form = await getReportForm(db, access, {
+      sessionId: Number(c.req.param('sessionId')),
+      tuteeId: c.req.param('tuteeId').toLowerCase(),
+      subject: c.req.param('subject') as 'math' | 'english',
+    });
+    return form ? c.json(form) : c.json(NOT_FOUND, 404);
+  });
+
+  version.post('/reports', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'fileAsTutor')) return c.json(TUTOR_ONLY, 403);
+    const body = saveReportSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'Some answers are missing or not valid.' }, 422);
+    const result = await saveReport(db, access, body.data);
+    if (result.ok) return c.json({ version: result.version });
+    if (result.reason === 'not_found') return c.json(NOT_FOUND, 404);
+    return c.json({ error: result.error }, result.reason === 'invalid' ? 422 : 409);
   });
 
   version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));

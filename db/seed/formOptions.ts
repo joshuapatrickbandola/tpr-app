@@ -9,6 +9,9 @@ export interface FormOptions {
 /** Choices that clear the others in their question. */
 export const EXCLUSIVE = ['Nothing in particular', 'None needed'];
 
+/** Turned off when a family doesn't allow assignments. */
+export const NEEDS_ASSIGNMENTS = 'Take-home practice';
+
 export const FORM_OPTIONS: FormOptions[] = [
   {
     question: 'activity',
