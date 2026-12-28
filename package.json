@@ -12,7 +12,8 @@
   "scripts": {
     "dev": "concurrently -k -n api,web \"npm run dev -w @tpr/api\" \"npm run dev -w @tpr/web\"",
     "test": "npm test --workspaces --if-present",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspaces --if-present"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",
