@@ -1,0 +1,16 @@
+{
+  "name": "@tpr/db",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "migrate": "node --env-file=../apps/api/.dev.vars ../node_modules/node-pg-migrate/bin/node-pg-migrate.js up -m migrations",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
+    "node-pg-migrate": "^9.0.1",
+    "pg": "^8.23.1"
+  }
+}

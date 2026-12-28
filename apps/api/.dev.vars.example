@@ -1,3 +1,7 @@
 # Copy this file to .dev.vars and paste the client ID from Google Cloud.
 # This sign-in does not use a client secret. Don't put one here.
 GOOGLE_CLIENT_ID=
+
+# From Neon: Connect, with "Connection pooling" off. It holds the database password,
+# so put the real one in .dev.vars only.
+DATABASE_URL=
