@@ -233,7 +233,9 @@ export async function saveReport(db: Database, context: SaveContext, input: Save
   if (problem) return refused(problem);
 
   const version = await writeReport(db, context, input, time);
-  return version === null ? CONFLICT : { status: 'saved', version };
+  if (version !== null) return { status: 'saved', version };
+  // The tutee may have been given to someone else a moment ago.
+  return (await findAssigned(db, context, input)) ? CONFLICT : holdReport(db, context, input, time, options);
 }
 
 /**
@@ -310,6 +312,7 @@ async function writeReport(
        ) p ON true
        JOIN path_lessons l ON (l.version_id, l.subject, l.tier, l.grade, l.lesson) = ($18, a.subject, p.tier, g.grade, p.lesson)
        WHERE a.session_id = $2 AND a.tutee_id = $3::uuid AND a.subject = $4::subject AND a.tutor_id = $5::uuid
+       FOR SHARE OF a -- waits for a reassignment that is happening now, then checks the tutor again
        ON CONFLICT (session_id, tutee_id, subject) DO UPDATE SET
          finished = excluded.finished, worksheet = excluded.worksheet, understanding = excluded.understanding,
          participation = excluded.participation, last_plan_helped = excluded.last_plan_helped,

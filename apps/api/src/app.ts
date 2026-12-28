@@ -1,8 +1,9 @@
-import { actorFor, can, googleSignInSchema, joinRequestSchema, joinSchema, syncRequestSchema, type SignInStart } from '@tpr/shared';
+import { actorFor, assignSchema, can, googleSignInSchema, joinRequestSchema, joinSchema, syncRequestSchema, type SignInStart } from '@tpr/shared';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import type { JWTVerifyGetKey } from 'jose';
+import { assign } from './assignments';
 import { getBoard } from './attendance';
 import { verifyGoogleSignIn } from './auth';
 import { bootstrap } from './bootstrap';
@@ -166,6 +167,15 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   version.get('/board', async (c) => {
     const { db, access } = c.var;
     return can(access.actor, 'takeAttendance') ? c.json(await getBoard(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.put('/assignments', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'assignTutors')) return c.json(NOT_FOUND, 404);
+    const body = assignSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: 'This request is not valid.' }, 400);
+    const problem = await assign(db, access, body.data);
+    return problem ? c.json({ error: problem }, 409) : c.body(null, 204);
   });
 
   version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));

@@ -1,16 +1,14 @@
-import { boardSchema, firstGroup, type BoardTutee, type Presence, type Subject } from '@tpr/shared';
-import { useEffect, useState } from 'react';
-import { boardPath } from './cache';
+import { firstGroup, type BoardTutee, type Presence, type Subject } from '@tpr/shared';
+import { useState } from 'react';
 import { groupCode, SUBJECTS } from './labels';
 import { Problems, useOutbox } from './Outbox';
-import { Count, Loading, Screen } from './Screen';
+import { Count, Loading, Screen, Seg } from './Screen';
 import { entryKey, isMark, markKey, submitMarks } from './store';
 import { newestOwn, sync, useSync } from './sync';
 import { Initials } from './Tutees';
 import { TutorMarks, type TutorMark } from './TutorMarks';
-import { useLoad } from './useLoad';
+import { GRADES, gradeNow, useBoard } from './useBoard';
 
-const EVERY = 30_000; // others are marking at the same time
 const FIRST_GROUPS: { subject: Subject; group: number }[] = [1, 2, 3, 4, 5, 6].map((group) => ({
   subject: group <= 3 ? 'math' : 'english',
   group,
@@ -29,18 +27,10 @@ interface Mark {
 /** S2 */
 export function Attendance({ account, versionId }: { account: string; versionId: number }) {
   const state = useSync();
-  const [tick, setTick] = useState(0);
   const [tab, setTab] = useState<'tutees' | 'tutors'>('tutees');
-  const [grade, setGrade] = useState<5 | 6>(() => (new Date(Date.now() + 8 * 3_600_000).getUTCHours() < 12 ? 5 : 6)); // Manila time
+  const [grade, setGrade] = useState(gradeNow);
   const outbox = useOutbox(account).filter(isMark).filter((e) => e.versionId === versionId);
-  const { data, error, retry } = useLoad(boardPath(versionId), boardSchema, false, {
-    refresh: state.saves + tick,
-    offline: { account, versionId },
-  });
-  useEffect(() => {
-    const timer = setInterval(() => document.visibilityState === 'visible' && setTick((n) => n + 1), EVERY);
-    return () => clearInterval(timer);
-  }, []);
+  const { data, error, retry } = useBoard(account, versionId);
 
   if (!data) {
     return (
@@ -135,21 +125,8 @@ export function Attendance({ account, versionId }: { account: string; versionId:
         </div>
       }
     >
-      <div className="seg" role="group" aria-label="Grade">
-        {([5, 6] as const).map((g) => (
-          <button key={g} type="button" aria-pressed={grade === g} onClick={() => setGrade(g)}>
-            Grade {g}, {g === 5 ? 'morning' : 'afternoon'}
-          </button>
-        ))}
-      </div>
-      <div className="seg" role="group" aria-label="Who to mark">
-        <button type="button" aria-pressed={tab === 'tutees'} onClick={() => setTab('tutees')}>
-          Tutees
-        </button>
-        <button type="button" aria-pressed={tab === 'tutors'} onClick={() => setTab('tutors')}>
-          Tutors
-        </button>
-      </div>
+      <Seg label="Grade" options={GRADES} value={grade} onChange={setGrade} />
+      <Seg label="Who to mark" options={[['tutees', 'Tutees'], ['tutors', 'Tutors']]} value={tab} onChange={setTab} />
       <Problems entries={outbox} />
       {tab === 'tutors' ? <TutorMarks key={grade} tutors={tutors} onMark={saveTutor} /> : tuteeMarks()}
     </Screen>

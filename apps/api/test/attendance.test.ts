@@ -54,7 +54,7 @@ describe('the board', () => {
     const res = (await (await getBoard('ERDA deputy')).json()) as { tutees: object[]; tutors: object[] };
     expect(Object.keys(res.tutors[0]!).sort()).toEqual(['assigned', 'id', 'marks', 'name']);
     expect(Object.keys(res.tutees[0]!).sort()).toEqual(
-      ['conflict', 'english', 'firstName', 'grade', 'id', 'lastName', 'math', 'status', 'version'].sort(),
+      ['conflict', 'english', 'englishTier', 'firstName', 'grade', 'id', 'lastName', 'math', 'mathTier', 'status', 'version'].sort(),
     );
   });
 });

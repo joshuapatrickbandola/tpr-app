@@ -78,9 +78,12 @@ describe('the assigned tutor', () => {
   it("can't open the other subject, a missing report, or anything once reassigned", async () => {
     expect((await open('tutor', 6, 'english')).status).toBe(404);
     expect((await open('tutor', 6)).status).toBe(404);
+    // Session 7 has a report, so the app can't reassign it. This checks reading on its own.
+    await api.db.exec('ALTER TABLE assignments DISABLE TRIGGER check_assignment');
     await assign(TUTORS[79]!.id, 7);
     expect((await open('tutor', 5)).status).toBe(404);
     await assign(TUTOR.id, 7);
+    await api.db.exec('ALTER TABLE assignments ENABLE TRIGGER check_assignment');
     expect((await open('tutor', 5)).status).toBe(200);
   });
 });

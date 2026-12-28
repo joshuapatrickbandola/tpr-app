@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { cohortOf, type Subject } from './schedule.ts';
 
 const presence = z.enum(['present', 'absent']);
+const tier = z.enum(['foundational', 'basic', 'intermediate', 'advanced']);
 
 /** One tap on Present or Absent. */
 export const markTuteeSchema = z.object({
@@ -35,6 +36,8 @@ export const boardSchema = z.object({
       grade: z.number(),
       math: z.number().nullable(),
       english: z.number().nullable(),
+      mathTier: tier.nullable(),
+      englishTier: tier.nullable(),
       /** The first answer, even while two people disagree. Null when not marked. */
       status: presence.nullable(),
       version: z.number(),
@@ -52,10 +55,24 @@ export const boardSchema = z.object({
       marks: z.array(z.object({ grade: z.number(), status: presence, version: z.number() })),
     }),
   ),
+  assignments: z.array(
+    z.object({
+      tuteeId: z.string(),
+      subject: z.enum(['math', 'english']),
+      grade: z.number(),
+      group: z.number(),
+      tutorId: z.string(),
+      /** They may have left the version, so they may not be in `tutors`. */
+      tutorName: z.string(),
+      /** The assignment is locked then. */
+      hasReport: z.boolean(),
+    }),
+  ),
 });
 export type Board = z.infer<typeof boardSchema>;
 export type BoardTutee = Board['tutees'][number];
 export type BoardTutor = Board['tutors'][number];
+export type BoardAssignment = Board['assignments'][number];
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 

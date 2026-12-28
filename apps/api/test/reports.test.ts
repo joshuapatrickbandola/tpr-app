@@ -114,13 +114,18 @@ describe('sending a report', () => {
 
   it('works for both subjects', async () => {
     const id = (await one<{ tutor_id: string }>(`SELECT tutor_id FROM assignments WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`)).tutor_id;
+    // Their other tutee sits in that slot, so someone else takes that one first.
+    const swap = (from: string, to: string) =>
+      api.db.exec(`UPDATE assignments SET tutor_id = '${to}' WHERE tutor_id = '${from}' AND tutee_id <> '${tutee}' AND session_id = ${session[7]}`);
+    await swap(TUTOR.id, TUTORS[100]!.id);
     await api.db.exec(`UPDATE assignments SET tutor_id = '${TUTOR.id}' WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`);
     expect((await save(7)).status).toBe('saved');
     const english = await one<{ id: number }>(`SELECT id FROM form_options WHERE version_id = ${version} AND label = 'Grammar rules'`);
     const activity = await optionId('Worksheet');
     expect((await save(7, { subject: 'english', optionIds: [activity, english.id] })).status).toBe('saved');
     expect(await saved()).toBe(2);
-    await api.db.exec(`UPDATE assignments SET tutor_id = '${id}' WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`);
+    await api.db.exec(`DELETE FROM reports; UPDATE assignments SET tutor_id = '${id}' WHERE tutee_id = '${tutee}' AND subject = 'english' AND session_id = ${session[7]}`);
+    await swap(TUTORS[100]!.id, TUTOR.id);
   });
 
   it('marks a missing report from a past session as late', async () => {

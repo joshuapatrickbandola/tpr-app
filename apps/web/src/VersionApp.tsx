@@ -1,6 +1,7 @@
 import { actorFor, can, type Me } from '@tpr/shared';
 import { useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
+import { Assignments } from './Assignments';
 import { Attendance } from './Attendance';
 import { WaitingBar } from './Outbox';
 import { Reports } from './Reports';
@@ -14,7 +15,11 @@ const TUTEES = {
   label: 'Tutees',
   icon: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M17 4a4 4 0 0 1 0 7M19 15c2 1 3 3 3 6',
 };
-const STAFF_TABS = [{ to: 'attendance', label: 'Attendance', icon: 'M4 12l5 6L20 5' }, TUTEES];
+const STAFF_TABS = [
+  { to: 'attendance', label: 'Attendance', icon: 'M4 12l5 6L20 5' },
+  { to: 'assignments', label: 'Assignments', icon: 'M4 7h13l-4-4M20 17H7l4 4' },
+  TUTEES,
+];
 const TUTOR_TABS = [
   { to: 'reports', label: 'Reports', icon: 'M5 3h12v18H5zM8 8h6M8 12h6M8 16h3' },
   TUTEES,
@@ -66,6 +71,7 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
           />
         )}
         {runsSession && <Route path="attendance" element={<Attendance account={account} versionId={version.id} />} />}
+        {runsSession && <Route path="assignments" element={<Assignments account={account} versionId={version.id} />} />}
         <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} />} />
         <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
         <Route

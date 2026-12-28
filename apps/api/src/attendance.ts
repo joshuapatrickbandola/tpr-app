@@ -1,15 +1,19 @@
-import type { Board, BoardTutee, BoardTutor, MarkTutee, MarkTutor, Presence, SyncOutcome } from '@tpr/shared';
+import type { Board, BoardAssignment, BoardTutee, BoardTutor, MarkTutee, MarkTutor, Presence, Subject, SyncOutcome } from '@tpr/shared';
 import { select, type Database } from './database';
 import { findReachable, listSessions, type Session } from './sessions';
 
+const latestTier = (subject: Subject) =>
+  `(SELECT tier FROM placements WHERE version_id = $1 AND tutee_id = e.tutee_id AND subject = '${subject}' ORDER BY id DESC LIMIT 1)`;
+
 type Row = Omit<BoardTutee, 'conflict'> & { hasConflict: boolean; firstBy: string | null; secondBy: string | null };
 
-/** Every tutee and tutor in the version, with their attendance for the current session. */
+/** Every tutee and tutor in the version, with attendance and assignments for the current session. */
 export async function getBoard(db: Database, versionId: number): Promise<Board> {
   const { current } = await listSessions(db, versionId, new Date());
   const tuteeRows = select<Row>(
     db,
     `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade, g.math, g.english,
+            ${latestTier('math')} AS "mathTier", ${latestTier('english')} AS "englishTier",
             a.status, coalesce(a.version, 0) AS version, a.conflict_status IS NOT NULL AS "hasConflict",
             u1.full_name AS "firstBy", u2.full_name AS "secondBy"
      FROM enrollments e
@@ -38,9 +42,19 @@ export async function getBoard(db: Database, versionId: number): Promise<Board> 
      ORDER BY u.full_name`,
     [versionId, current?.id ?? null],
   );
-  const [rows, tutors] = await Promise.all([tuteeRows, tutorRows]);
+  const assignmentRows = select<BoardAssignment>(
+    db,
+    `SELECT a.tutee_id AS "tuteeId", a.subject, g.grade, g.number AS "group", a.tutor_id AS "tutorId", u.full_name AS "tutorName",
+            EXISTS (SELECT FROM reports r
+                    WHERE (r.session_id, r.tutee_id, r.subject) = (a.session_id, a.tutee_id, a.subject)) AS "hasReport"
+     FROM assignments a JOIN groups g ON g.id = a.group_id JOIN users u ON u.id = a.tutor_id
+     WHERE a.session_id = $1`,
+    [current?.id ?? null],
+  );
+  const [rows, tutors, assignments] = await Promise.all([tuteeRows, tutorRows, assignmentRows]);
   return {
     tutors,
+    assignments,
     session: current && { id: current.id, number: current.number, heldOn: current.heldOn },
     tutees: rows.map(({ hasConflict, firstBy, secondBy, ...tutee }) => ({
       ...tutee,

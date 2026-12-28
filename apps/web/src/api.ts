@@ -29,14 +29,14 @@ function setOffline(value: boolean) {
   listeners.forEach((listener) => listener());
 }
 
-async function request(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+async function request(path: string, body?: unknown, headers: Record<string, string> = {}, method = 'POST'): Promise<Response> {
   let res: Response;
   try {
     // Without a limit, a dying connection could hold up everything waiting to sync.
     const signal = AbortSignal.timeout(30_000);
     res = await fetch(`/api${path}`, body === undefined ? { headers, signal } : {
       signal,
-      method: 'POST',
+      method,
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
@@ -64,8 +64,8 @@ export async function post<T>(path: string, body: unknown, schema: ZodType<T>): 
 }
 
 /** For changes that send nothing back. */
-export async function send(path: string, body: unknown = {}): Promise<void> {
-  await request(path, body);
+export async function send(path: string, body: unknown = {}, method: 'POST' | 'PUT' = 'POST'): Promise<void> {
+  await request(path, body, {}, method);
 }
 
 export function messageOf(error: unknown): string {
