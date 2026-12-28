@@ -242,7 +242,7 @@ dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .waiting .plain, .actions .plain { flex: none; font-size: 12px; }
 .problems { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .actions { display: flex; gap: 20px; }
-.actions a { display: grid; align-items: center; }
+.actions a, .report-row a.plain { display: grid; align-items: center; }
 
 .compare { display: grid; gap: 14px; }
 .compare dl { gap: 4px; padding-bottom: 14px; border-bottom: 0.5px solid var(--divider); }

@@ -1,5 +1,7 @@
-import { dependsOnGrade, pathOf, syllabusSchema, TIERS as TIER_ORDER, tiersFor, type Subject, type Syllabus, type SyllabusModule } from '@tpr/shared';
+import { dependsOnGrade, FILE_KINDS, pathOf, syllabusSchema, TIERS as TIER_ORDER, tiersFor, type Subject, type Syllabus, type SyllabusModule } from '@tpr/shared';
+import { useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { Files } from './Files';
 import { lessonName, longDate, SUBJECTS, TIERS } from './labels';
 import { Loading, Screen, Seg } from './Screen';
 import { useLoad } from './useLoad';
@@ -13,7 +15,7 @@ interface Props {
   back?: string | undefined;
 }
 
-const useSyllabus = (versionId: number) => useLoad(`/v/${versionId}/modules`, syllabusSchema, false);
+const useSyllabus = (versionId: number, refresh = 0) => useLoad(`/v/${versionId}/modules`, syllabusSchema, false, { refresh });
 
 /** The choices stay in the address, so going back from a module keeps them. */
 function useFilter() {
@@ -70,7 +72,8 @@ export function SyllabusScreen({ versionId, back }: Props) {
               <span className="grow">
                 {title}
                 <span className="row-sub">
-                  {count(tutees, 'tutee')} next{module.feedback.length > 0 && `, ${module.feedback.length} feedback`}
+                  {count(tutees, 'tutee')} next{module.files.length < FILE_KINDS.length && ', PDFs missing'}
+                  {module.feedback.length > 0 && `, ${module.feedback.length} feedback`}
                 </span>
               </span>
               {!tier && <Dots data={data} module={module} />}
@@ -111,9 +114,10 @@ function Dots({ data, module }: { data: Syllabus; module: SyllabusModule }) {
 }
 
 /** S12 */
-export function SyllabusModuleScreen({ versionId }: { versionId: number }) {
+export function SyllabusModuleScreen({ versionId, canUpload }: { versionId: number; canUpload: boolean }) {
   const { moduleId } = useParams();
-  const { data, error, retry } = useSyllabus(versionId);
+  const [uploads, setUploads] = useState(0);
+  const { data, error, retry } = useSyllabus(versionId, uploads);
   const back = (useLocation().state as { back?: string } | null)?.back ?? `/v/${versionId}/modules`;
   const module = data?.modules.find((m) => String(m.id) === moduleId);
   if (!data || !module) {
@@ -142,6 +146,10 @@ export function SyllabusModuleScreen({ versionId }: { versionId: number }) {
         <span className="mute">Based on who is on this module now. It changes as reports and assignments come in.</span>
       </div>
       <Results data={data} module={module} />
+      <section>
+        <h2>Files</h2>
+        <Files versionId={versionId} moduleId={module.id} files={module.files} {...(canUpload && { onChange: () => setUploads((n) => n + 1) })} />
+      </section>
       <section>
         <h2>What tutees learn</h2>
         <ul className="goals">

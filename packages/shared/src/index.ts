@@ -6,6 +6,7 @@ export * from './attendance.ts';
 export * from './auth.ts';
 export * from './comments.ts';
 export * from './email.ts';
+export * from './files.ts';
 export * from './heldReports.ts';
 export * from './join.ts';
 export * from './lessons.ts';

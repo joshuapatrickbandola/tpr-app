@@ -1,8 +1,21 @@
 import { createTestDatabase } from '@tpr/db/testing';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from 'jose';
 import { createApp } from '../src/app';
+import type { FileStore } from '../src/files';
+
+/** An R2 bucket in memory. */
+export const bucket = new Map<string, ArrayBuffer>();
+const files: FileStore = {
+  put: async (key, data) => bucket.set(key, data),
+  get: async (key) => {
+    const data = bucket.get(key);
+    return data ? { body: new Blob([data]).stream(), size: data.byteLength } : null;
+  },
+  delete: async (key) => void bucket.delete(key),
+};
 
 export const env = {
+  FILES: files,
   GOOGLE_CLIENT_ID: 'test-client',
   DATABASE_URL: 'postgresql://test',
   ALLOWED_EMAIL_DOMAIN: 'student.ateneo.edu',

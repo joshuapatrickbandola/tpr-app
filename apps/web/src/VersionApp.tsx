@@ -103,7 +103,7 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
           <Route path="comments" element={<Comments versionId={version.id} canResolve={can(actor, 'resolveComments')} />} />
         )}
         {seesModules && <Route path="modules" element={<SyllabusScreen versionId={version.id} back={fromMore} />} />}
-        {seesModules && <Route path="modules/:moduleId" element={<SyllabusModuleScreen versionId={version.id} />} />}
+        {seesModules && <Route path="modules/:moduleId" element={<SyllabusModuleScreen versionId={version.id} canUpload={can(actor, 'uploadModuleFiles')} />} />}
         {seesModules && <Route path="feedback" element={<FeedbackScreen versionId={version.id} back={fromMore} />} />}
         {runsSession && <Route path="attendance" element={<Attendance account={account} versionId={version.id} />} />}
         {runsSession && <Route path="assignments" element={<Assignments account={account} versionId={version.id} />} />}

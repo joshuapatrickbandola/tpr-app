@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "vars": { "ALLOWED_EMAIL_DOMAIN": "student.ateneo.edu" },
+  // The real bucket, even with "npm run dev", because the database is shared with the online copy too.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "tpr-test-files", "remote": true }],
   "env": {
     // The online copy for testing on phones: "npm run deploy:test". Made-up data only.
     // GOOGLE_CLIENT_ID and DATABASE_URL are set with "wrangler secret put", never here.
@@ -12,6 +14,7 @@
       "workers_dev": true,
       "preview_urls": false,
       "vars": { "ALLOWED_EMAIL_DOMAIN": "student.ateneo.edu" },
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "tpr-test-files" }],
       "assets": {
         "directory": "../web/dist",
         "not_found_handling": "single-page-application",

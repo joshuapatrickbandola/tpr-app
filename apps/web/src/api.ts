@@ -29,16 +29,16 @@ function setOffline(value: boolean) {
   listeners.forEach((listener) => listener());
 }
 
-async function request(path: string, body?: unknown, headers: Record<string, string> = {}, method = 'POST'): Promise<Response> {
+async function request(path: string, body?: unknown, headers: Record<string, string> = {}, method = 'POST', seconds = 30): Promise<Response> {
   let res: Response;
   try {
     // Without a limit, a dying connection could hold up everything waiting to sync.
-    const signal = AbortSignal.timeout(30_000);
+    const signal = AbortSignal.timeout(seconds * 1000);
     res = await fetch(`/api${path}`, body === undefined ? { headers, signal } : {
       signal,
       method,
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: { ...headers, 'Content-Type': body instanceof Blob ? 'application/pdf' : 'application/json' },
+      body: body instanceof Blob ? body : JSON.stringify(body),
     });
   } catch {
     setOffline(true);
@@ -66,6 +66,11 @@ export async function post<T>(path: string, body: unknown, schema: ZodType<T>): 
 /** For changes that send nothing back. */
 export async function send(path: string, body: unknown = {}, method: 'POST' | 'PUT' | 'PATCH' = 'POST'): Promise<void> {
   await request(path, body, {}, method);
+}
+
+/** Sends a PDF. It gets longer, because the file can be large. */
+export async function upload(path: string, file: Blob): Promise<void> {
+  await request(path, file, {}, 'POST', 300);
 }
 
 export function messageOf(error: unknown): string {

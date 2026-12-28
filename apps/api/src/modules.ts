@@ -1,5 +1,6 @@
 import type { MyModule, MyModules, SaveFeedback, SyncOutcome } from '@tpr/shared';
 import { select, type Database } from './database';
+import { NEWEST_FILES } from './files';
 import { placementThatDay } from './placements';
 import { findRound, listSessions } from './sessions';
 
@@ -21,7 +22,7 @@ export async function listMyModules(db: Database, { versionId, userId }: { versi
        LEFT JOIN path_lessons l ON (l.version_id, l.subject, l.tier, l.grade, l.lesson) = ($1, a.subject, p.tier, g.grade, p.lesson)
        WHERE a.tutor_id = $2 AND s.round_id = $3 AND (a.session_id = $4 OR rep.id IS NOT NULL)
      )
-     SELECT m.id, m.subject, m.number, m.title, m.objectives,
+     SELECT m.id, m.subject, m.number, m.title, m.objectives, ${NEWEST_FILES} AS files,
             coalesce(array_agg(mine.first_name ORDER BY mine.first_name) FILTER (WHERE mine.session_id = $4), '{}') AS tutees,
             CASE WHEN f.id IS NOT NULL THEN
               json_build_object('unclear', f.unclear, 'improve', f.improve, 'worked', f.worked, 'version', f.version) END AS feedback

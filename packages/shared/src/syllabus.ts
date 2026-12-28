@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { moduleFilesSchema } from './files.ts';
 
 const subject = z.enum(['math', 'english']);
 const tier = z.enum(['foundational', 'basic', 'intermediate', 'advanced']);
@@ -19,6 +20,7 @@ export const syllabusSchema = z.object({
       number: z.number(),
       title: z.string(),
       objectives: z.array(z.string()),
+      files: moduleFilesSchema,
       /** Tutees whose next lesson uses this module, and how many tutors teach them. */
       tutees: z.number(),
       tutors: z.number(),

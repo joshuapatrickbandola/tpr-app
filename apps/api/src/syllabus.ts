@@ -1,5 +1,6 @@
 import { FEWEST_REPORTS, hasStarted, manilaDay, type Syllabus, type SyllabusLesson, type SyllabusModule } from '@tpr/shared';
 import { select, type Database } from './database';
+import { NEWEST_FILES } from './files';
 import { listSessions } from './sessions';
 
 /** Where each enrolled tutee is now, leaving out those waiting for an assessment. $1 is the version. */
@@ -33,7 +34,7 @@ export async function getSyllabus(db: Database, versionId: number): Promise<Syll
          SELECT here.tutee_id, here.subject, l.module_id FROM here
          JOIN path_lessons l ON (l.version_id, l.subject, l.tier, l.grade, l.lesson) = ($1, here.subject, here.tier, here.grade, here.lesson)
        )
-       SELECT m.id, m.subject, m.number, m.title, m.objectives,
+       SELECT m.id, m.subject, m.number, m.title, m.objectives, ${NEWEST_FILES} AS files,
               (SELECT count(*)::int FROM on_it o WHERE o.module_id = m.id) AS tutees,
               (SELECT count(DISTINCT a.tutor_id)::int FROM on_it o
                JOIN assignments a ON (a.session_id, a.tutee_id, a.subject) = ($2::int, o.tutee_id, o.subject)

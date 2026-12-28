@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { moduleFilesSchema } from './files.ts';
 
 const text = z.string().max(4000);
 const answers = { unclear: text, improve: text, worked: text };
@@ -23,6 +24,7 @@ export const myModulesSchema = z.object({
       objectives: z.array(z.string()),
       /** Their tutees on it this session. Empty for a module from earlier. */
       tutees: z.array(z.string()),
+      files: moduleFilesSchema.default([]), // copies saved on phones before this existed don't have it
       feedback: z.object({ ...answers, version: z.number() }).nullable(),
     }),
   ),

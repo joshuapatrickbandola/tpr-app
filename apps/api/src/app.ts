@@ -4,9 +4,12 @@ import {
   can,
   createSessionSchema,
   decideHeldSchema,
+  fileKindSchema,
   googleSignInSchema,
   joinRequestSchema,
   joinSchema,
+  LARGEST_PDF,
+  looksLikePdf,
   moveGroupSchema,
   recordAssessmentSchema,
   resolveCommentSchema,
@@ -24,6 +27,7 @@ import { verifyGoogleSignIn } from './auth';
 import { bootstrap } from './bootstrap';
 import { listComments, listMyComments, resolveComment } from './comments';
 import type { Database } from './database';
+import { addModuleFile, openModuleFile, type FileStore } from './files';
 import { decideHeldReport, listHeldReports } from './heldReports';
 import { getTuteeReport } from './history';
 import { moveGroup } from './groups';
@@ -42,6 +46,8 @@ export interface Env {
   GOOGLE_CLIENT_ID?: string;
   DATABASE_URL?: string;
   ALLOWED_EMAIL_DOMAIN: string;
+  /** The private bucket for PDFs. */
+  FILES?: FileStore;
 }
 
 interface AppEnv {
@@ -53,6 +59,7 @@ const NONCE_COOKIE = 'tpr_nonce';
 const NONCE_SECONDS = 60 * 60;
 const NOT_FOUND = { error: 'Not found.' };
 const UUID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
+const NO_FILES = { error: 'File storage is not set up.' };
 const TUTOR_ONLY = { error: 'Switch to your tutor view first.' };
 const NOT_VALID = { error: 'This request is not valid.' };
 const TRY_AGAIN = "Sign-in didn't work. Please try again.";
@@ -215,6 +222,36 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     const { db, access } = c.var;
     const allowed = can(access.actor, 'seeModuleResults') && can(access.actor, 'seeModuleFeedback');
     return allowed ? c.json(await getSyllabus(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  // The request body is the PDF itself.
+  version.post('/modules/:id{[0-9]{1,9}}/files', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'uploadModuleFiles')) return c.json(NOT_FOUND, 404);
+    if (!c.env.FILES) return c.json(NO_FILES, 500);
+    const kind = fileKindSchema.safeParse(c.req.query('kind'));
+    const size = Number(c.req.header('Content-Length') ?? NaN);
+    if (!kind.success || c.req.header('Content-Type') !== 'application/pdf' || !(size > 0)) return c.json({ error: 'Choose a PDF file.' }, 400);
+    // Checked before reading, so a huge file can't fill the memory.
+    if (size > LARGEST_PDF) return c.json({ error: 'This file is over 20 MB. Make it smaller, then try again.' }, 413);
+    const data = await c.req.arrayBuffer();
+    if (data.byteLength > LARGEST_PDF || !looksLikePdf(new Uint8Array(data))) return c.json({ error: 'Choose a PDF file.' }, 400);
+    const result = await addModuleFile(db, c.env.FILES, access, { moduleId: Number(c.req.param('id')), kind: kind.data, data });
+    if (result === 'no_module') return c.json(NOT_FOUND, 404);
+    return result === 'saved' ? c.body(null, 204) : c.json({ error: 'Someone else uploaded this at the same time. Check it, then try again.' }, 409);
+  });
+
+  // Everyone in the version can read its modules.
+  version.get('/files/:id{[0-9]{1,9}}', async (c) => {
+    if (!c.env.FILES) return c.json(NO_FILES, 500);
+    const file = await openModuleFile(c.var.db, c.env.FILES, c.var.access.versionId, Number(c.req.param('id')));
+    if (!file) return c.json(NOT_FOUND, 404);
+    return c.body(file.body, 200, {
+      'Content-Type': 'application/pdf',
+      'Content-Length': String(file.size),
+      'Content-Disposition': `inline; filename="${file.name}"`,
+      'X-Content-Type-Options': 'nosniff',
+    });
   });
 
   version.get('/board', async (c) => {

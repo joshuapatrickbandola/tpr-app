@@ -2,6 +2,7 @@ import { hasFeedback, myModulesSchema, type FeedbackAnswers, type MyModule } fro
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { modulesPath } from './cache';
+import { Files } from './Files';
 import { SUBJECTS } from './labels';
 import { Problems, useOutbox } from './Outbox';
 import { Loading, Screen } from './Screen';
@@ -94,6 +95,10 @@ export function ModuleScreen(props: Props) {
   }
   return (
     <Screen title={module.title} sub={`${SUBJECTS[module.subject]} module ${module.number}`} back={back}>
+      <section>
+        <h2>Review the material</h2>
+        <Files versionId={versionId} moduleId={module.id} files={module.files} />
+      </section>
       <section>
         <h2>What tutees learn</h2>
         <ul className="goals">
