@@ -12,7 +12,9 @@ export function offlineApp(): Plugin {
     generateBundle(_options, bundle) {
       const source = read('./sw.js').toString();
       const built = Object.keys(bundle).filter((file) => !file.endsWith('.html')).sort(); // names include a hash
-      const extra = readdirSync(new URL('./public/', import.meta.url)).sort();
+      const extra = readdirSync(new URL('./public/', import.meta.url))
+        .filter((file) => !file.startsWith('_')) // settings for Cloudflare, not files the app loads
+        .sort();
       const hash = createHash('sha256').update(source).update(built.join()).update(read('./index.html'));
       for (const file of extra) hash.update(read(`./public/${file}`));
       const files = [...built, ...extra].map((file) => `/${file}`);
