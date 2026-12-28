@@ -41,6 +41,7 @@ export function Tutees({ versionId, asTutor, tutorView, withVolunteers }: Props)
               {t.lastName}, {t.firstName}
               <span className="row-sub">Grade {t.grade}</span>
             </span>
+            {t.needsSetup && <span className="status warn">Needs a tier or group</span>}
             {asTutor && <span className="subject">{t.subjects.map((s) => SUBJECTS[s]).join(', ')}</span>}
           </Link>
         </li>
@@ -62,6 +63,11 @@ export function Tutees({ versionId, asTutor, tutorView, withVolunteers }: Props)
   return (
     <Screen title={title} sub={`${tutees.length} tutees`}>
       {tabs}
+      {withVolunteers && (
+        <Link to="new" className="button">
+          Add a tutee
+        </Link>
+      )}
       {tutees.length > 0 && (
         <label>
           Search by name

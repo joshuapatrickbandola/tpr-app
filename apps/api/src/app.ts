@@ -1,6 +1,7 @@
 import {
   actorFor,
   addMemberSchema,
+  addTuteeSchema,
   assignSchema,
   can,
   cleanPhoto,
@@ -18,9 +19,12 @@ import {
   looksLikePdf,
   memberRoleSchema,
   moveGroupSchema,
+  privateDetailsSchema,
   recordAssessmentSchema,
   resolveCommentSchema,
+  startingTierSchema,
   syncRequestSchema,
+  tuteeDetailsSchema,
   type SignInStart,
 } from '@tpr/shared';
 import { Hono, type Context } from 'hono';
@@ -42,6 +46,7 @@ import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
 import { addMember, decideRequest, getMember, listMembers, saveContact, setRole, type MemberProblem } from './members';
+import { addTutee, editPrivateDetails, editTutee, leaveVersion, setStartingTier, type TuteeProblem } from './manageTutees';
 import { listMyModules } from './modules';
 import { getOverview } from './overview';
 import { openPhoto, removePhoto, savePhoto } from './photos';
@@ -83,6 +88,14 @@ const MEMBER_ERRORS: Record<MemberProblem, { status: 404 | 409; error: string }>
   deputy_only: { status: 409, error: 'Only an ERDA deputy can do this.' },
   last_deputy: { status: 409, error: 'This version needs an ERDA deputy who has joined. Choose another one first.' },
   listed: { status: 409, error: 'This person is already on the list.' },
+};
+
+const TUTEE_ERRORS: Record<TuteeProblem, { status: 404 | 409; error: string }> = {
+  no_tutee: { status: 404, error: 'Not found.' },
+  already_here: { status: 409, error: 'A tutee with this name is already here. If this is someone else, fill in both birthdays.' },
+  grade_settled: { status: 409, error: "Their grade can't change once they have a tier or group." },
+  has_tier: { status: 409, error: 'They already have a tier in this subject. Go back and open them again.' },
+  no_path: { status: 409, error: 'This version has no lessons for that tier yet.' },
 };
 
 export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) => Database) {
@@ -399,6 +412,49 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   });
 
   version.get('/tutees', async (c) => c.json(await listTutees(c.var.db, c.var.access)));
+
+  const answerTutee = (c: Context<AppEnv>, problem: TuteeProblem | null) =>
+    problem ? c.json({ error: TUTEE_ERRORS[problem].error }, TUTEE_ERRORS[problem].status) : c.body(null, 204);
+
+  version.post('/tutees', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'managePeople')) return c.json(NOT_FOUND, 404);
+    const body = addTuteeSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    const result = await addTutee(db, access, body.data);
+    return typeof result === 'string' ? answerTutee(c, result) : c.json(result);
+  });
+
+  version.patch(`/tutees/:id{${UUID}}`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'managePeople')) return c.json(NOT_FOUND, 404);
+    const body = tuteeDetailsSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    return answerTutee(c, await editTutee(db, access, c.req.param('id').toLowerCase(), body.data));
+  });
+
+  version.delete(`/tutees/:id{${UUID}}`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'managePeople')) return c.json(NOT_FOUND, 404);
+    if (!c.env.FILES) return c.json(NO_FILES, 500);
+    return answerTutee(c, await leaveVersion(db, c.env.FILES, access, c.req.param('id').toLowerCase()));
+  });
+
+  version.put(`/tutees/:id{${UUID}}/private`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'managePeople')) return c.json(NOT_FOUND, 404);
+    const body = privateDetailsSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    return answerTutee(c, await editPrivateDetails(db, access, c.req.param('id').toLowerCase(), body.data));
+  });
+
+  version.put(`/tutees/:id{${UUID}}/tier`, async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'recordTiersAndGroups')) return c.json(NOT_FOUND, 404);
+    const body = startingTierSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    return answerTutee(c, await setStartingTier(db, access, c.req.param('id').toLowerCase(), body.data));
+  });
 
   // A tutee this person can't see gets the same answer as one who doesn't exist.
   version.get(`/tutees/:id{${UUID}}`, async (c) => {

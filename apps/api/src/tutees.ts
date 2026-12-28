@@ -44,9 +44,12 @@ export async function visibleSubjects(
 export async function listTutees(db: Database, access: Access): Promise<TuteeList> {
   const { current } = await listSessions(db, access.versionId, new Date());
   const visible = await visibleTutees(db, access, current);
-  const tutees = await select<TuteeSummary & { hasPhoto: boolean }>(
+  const tutees = await select<TuteeSummary & { hasPhoto: boolean; needsSetup: boolean }>(
     db,
-    `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade, t.photo_key IS NOT NULL AS "hasPhoto"
+    `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade, t.photo_key IS NOT NULL AS "hasPhoto",
+            (SELECT count(DISTINCT subject) FROM placements p WHERE p.version_id = $1 AND p.tutee_id = t.id) < 2
+              OR (SELECT count(*) FROM group_members gm WHERE gm.tutee_id = t.id AND gm.left_at IS NULL
+                  AND gm.round_id = (SELECT id FROM rounds WHERE version_id = $1 ORDER BY starts_on DESC LIMIT 1)) < 2 AS "needsSetup"
      FROM enrollments e JOIN tutees t ON t.id = e.tutee_id
      WHERE e.version_id = $1 AND e.left_at IS NULL AND ($2::uuid[] IS NULL OR t.id = ANY ($2::uuid[]))
      ORDER BY e.grade, t.last_name, t.first_name`,
@@ -54,7 +57,11 @@ export async function listTutees(db: Database, access: Access): Promise<TuteeLis
   );
   return {
     session: current?.number ?? null,
-    tutees: tutees.map((t) => ({ ...t, subjects: visible === 'all' ? BOTH : visible.get(t.id)! })),
+    tutees: tutees.map(({ needsSetup, ...t }) => ({
+      ...t,
+      ...(can(access.actor, 'recordTiersAndGroups') && { needsSetup }),
+      subjects: visible === 'all' ? BOTH : visible.get(t.id)!,
+    })),
   };
 }
 
@@ -67,7 +74,7 @@ export async function getTutee(db: Database, access: Access, tuteeId: string): P
   const [found] = await select<Omit<TuteeProfile, 'subjects' | 'attendance' | 'reports' | 'groupSizes'> & { presence: Presence | null }>(
     db,
     `SELECT t.id, t.first_name AS "firstName", t.last_name AS "lastName", e.grade,
-            extract(year FROM age((now() AT TIME ZONE 'Asia/Manila')::date, t.birth_date))::int AS age,
+            extract(year FROM age((now() AT TIME ZONE 'Asia/Manila')::date, t.birth_date))::int AS age, t.birth_date::text AS "birthDate",
             t.photo_key IS NOT NULL AS "hasPhoto", t.health_note AS "healthNote",
             t.assignments_allowed AS "assignmentsAllowed", a.status AS presence
      FROM enrollments e JOIN tutees t ON t.id = e.tutee_id
@@ -76,7 +83,7 @@ export async function getTutee(db: Database, access: Access, tuteeId: string): P
     [access.versionId, tuteeId, current?.id ?? null],
   );
   if (!found) return null;
-  const { presence, ...tutee } = found;
+  const { presence, birthDate, ...tutee } = found;
 
   const reports = await listTuteeReports(db, access, tuteeId, allowed);
   const subjects = await select<TuteeProfile['subjects'][number]>(
@@ -100,7 +107,8 @@ export async function getTutee(db: Database, access: Access, tuteeId: string): P
      ORDER BY s.subject`,
     [access.versionId, tuteeId, tutee.grade, allowed],
   );
-  return { ...tutee, attendance: current && { session: current.number, status: presence }, subjects, reports, groupSizes: await groupSizes(db, access, tutee.grade, current) };
+  const editable = can(access.actor, 'managePeople') && { birthDate: birthDate ?? null };
+  return { ...tutee, ...editable, attendance: current && { session: current.number, status: presence }, subjects, reports, groupSizes: await groupSizes(db, access, tutee.grade, current) };
 }
 
 async function groupSizes(db: Database, access: Access, grade: number, current: Session | null): Promise<TuteeProfile['groupSizes']> {

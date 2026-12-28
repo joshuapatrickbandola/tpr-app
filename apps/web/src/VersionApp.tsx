@@ -17,6 +17,7 @@ import { Sessions } from './Sessions';
 import { FeedbackScreen, SyllabusModuleScreen, SyllabusScreen } from './Syllabus';
 import { FollowUps, Refreshers, Today } from './Today';
 import { Tutees } from './Tutees';
+import { AddTutee, EditTutee } from './TuteeForms';
 import { TuteeReportScreen } from './TuteeReportScreen';
 import { TuteeScreen } from './TuteeScreen';
 import { AddVolunteer, Volunteer, Volunteers } from './Volunteers';
@@ -127,6 +128,8 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {managesPeople && <Route path="tutees/volunteers" element={<Volunteers versionId={version.id} actor={actor} />} />}
         {managesPeople && <Route path="tutees/volunteers/new" element={<AddVolunteer versionId={version.id} actor={actor} />} />}
         {managesPeople && <Route path="tutees/volunteers/:memberId" element={<Volunteer versionId={version.id} actor={actor} account={account} />} />}
+        {managesPeople && <Route path="tutees/new" element={<AddTutee versionId={version.id} />} />}
+        {managesPeople && <Route path="tutees/:tuteeId/edit" element={<EditTutee versionId={version.id} />} />}
         <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
         <Route
           path="tutees/:tuteeId/reports/:sessionId/:subject"

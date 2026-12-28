@@ -1,11 +1,12 @@
 import { actorFor, can, slotOf, tuteePrivateSchema, tuteeProfileSchema, type Me, type TuteePrivate, type TuteeProfile } from '@tpr/shared';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { get, messageOf } from './api';
 import { groupCode, lessonName, SUBJECTS, TIERS } from './labels';
 import { MoveGroups } from './MoveGroups';
 import { Avatar, EditPhoto } from './Photo';
 import { Loading, Screen } from './Screen';
+import { EditPrivate, StartingTierForm } from './TuteeForms';
 import { useLoad } from './useLoad';
 
 const PRESENCE = { present: 'Present', absent: 'Absent' };
@@ -13,7 +14,7 @@ const PRESENCE = { present: 'Present', absent: 'Absent' };
 /** P1 */
 export function TuteeScreen({ version, tutorView }: { version: Me['versions'][number]; tutorView: boolean }) {
   const { tuteeId } = useParams();
-  const from = (useLocation().state as { back?: string } | null)?.back;
+  const { back: from, added } = (useLocation().state ?? {}) as { back?: string; added?: 'new' | 'returning' };
   const [changes, setChanges] = useState(0);
   const back = from ?? `/v/${version.id}/tutees`;
   const path = `/v/${version.id}/tutees/${tuteeId}`;
@@ -28,27 +29,37 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
 
   const actor = actorFor(version, tutorView);
   const { attendance } = tutee;
+  const manages = actor !== null && can(actor, 'managePeople');
+  const reload = () => setChanges((n) => n + 1);
   return (
     <Screen
       title={`${tutee.lastName}, ${tutee.firstName}`}
       sub={`Grade ${tutee.grade}${tutee.age === null ? '' : `, age ${tutee.age}`}`}
       back={back}
     >
+      {added && (
+        <p role="status" className="saved">
+          {added === 'returning' ? 'Welcome back. Their earlier profile was used.' : 'Added.'} Set their tiers and groups next.
+        </p>
+      )}
       <div className="who">
         <Avatar versionId={version.id} tutorView={tutorView} tutee={tutee} big />
         <div>
           <b>
             {tutee.firstName} {tutee.lastName}
           </b>
-          {actor && can(actor, 'managePeople') ? (
-            <EditPhoto key={tutee.id} path={path} hasPhoto={tutee.hasPhoto} onChange={() => setChanges((n) => n + 1)} />
+          {manages ? (
+            <EditPhoto key={tutee.id} path={path} hasPhoto={tutee.hasPhoto} onChange={reload} />
           ) : (
             !tutee.hasPhoto && <p className="mute">No photo yet</p>
           )}
         </div>
       </div>
       {tutee.subjects.map((s) => (
-        <Progress key={s.subject} progress={s} />
+        <Fragment key={s.subject}>
+          <Progress progress={s} />
+          {s.tier === null && actor && can(actor, 'recordTiersAndGroups') && <StartingTierForm subject={s.subject} path={path} onChange={reload} />}
+        </Fragment>
       ))}
       {tutee.healthNote && (
         <div className="callout">
@@ -68,9 +79,14 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
           </div>
         )}
       </dl>
-      {tutee.groupSizes && <MoveGroups key={`groups ${tutee.id}`} tutee={tutee} path={path} onChange={() => setChanges((n) => n + 1)} />}
+      {manages && (
+        <Link to="edit" className="plain small-link">
+          Edit details
+        </Link>
+      )}
+      {tutee.groupSizes && <MoveGroups key={`groups ${tutee.id}`} tutee={tutee} path={path} onChange={reload} />}
       {actor && can(actor, 'seePrivateDetails') && (
-        <PrivateDetails key={tutee.id} path={`${path}/private`} withAddress={can(actor, 'seeAddress')} />
+        <PrivateDetails key={tutee.id} path={`${path}/private`} withAddress={can(actor, 'seeAddress')} canEdit={manages} />
       )}
       {tutee.reports && (
         <section>
@@ -124,8 +140,9 @@ function Progress({ progress }: { progress: TuteeProfile['subjects'][number] }) 
 }
 
 /** Asks the server only when tapped, because every opening is logged. */
-function PrivateDetails({ path, withAddress }: { path: string; withAddress: boolean }) {
+function PrivateDetails({ path, withAddress, canEdit }: { path: string; withAddress: boolean; canEdit: boolean }) {
   const [details, setDetails] = useState<TuteePrivate>();
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -152,6 +169,19 @@ function PrivateDetails({ path, withAddress }: { path: string; withAddress: bool
       </>
     );
   }
+  if (editing) {
+    return (
+      <EditPrivate
+        details={details}
+        path={path}
+        onSaved={(saved) => {
+          setDetails(saved);
+          setEditing(false);
+        }}
+        onCancel={() => setEditing(false)}
+      />
+    );
+  }
   const rows: [string, string | null][] = [
     ['Parent', details.parentName],
     ['Contact', details.parentContact],
@@ -170,6 +200,11 @@ function PrivateDetails({ path, withAddress }: { path: string; withAddress: bool
         ))}
       </dl>
       <span>The app recorded that you opened this.</span>
+      {canEdit && (
+        <button type="button" className="plain" onClick={() => setEditing(true)}>
+          Edit private details
+        </button>
+      )}
     </div>
   );
 }
