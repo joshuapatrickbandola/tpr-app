@@ -1,21 +1,14 @@
-import { apiErrorSchema, signedInSchema, signInStartSchema, type SignedIn } from '@tpr/shared';
+import { signInStartSchema } from '@tpr/shared';
 import { useEffect, useRef, useState } from 'react';
+import { ApiError, get, messageOf, send } from './api';
 import { loadGoogle } from './google';
 
-const OFFLINE = "Couldn't connect. Check your internet and try again.";
-
-async function readError(res: Response): Promise<string> {
-  const body = apiErrorSchema.safeParse(await res.json().catch(() => null));
-  return body.success ? body.data.error : OFFLINE;
-}
-
-export function SignIn() {
+export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const button = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const [domain, setDomain] = useState('');
   const [error, setError] = useState('');
   const [failed, setFailed] = useState(false); // the button could not be shown
-  const [person, setPerson] = useState<SignedIn>();
 
   // Each attempt needs a new nonce, so it asks the server to start again.
   useEffect(() => {
@@ -23,34 +16,21 @@ export function SignIn() {
 
     async function submit(credential: string) {
       try {
-        const res = await fetch('/auth/google', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ credential }),
-        });
+        await send('/auth/google', { credential });
+        if (current) onSignedIn();
+      } catch (problem) {
         if (!current) return;
-        if (res.ok) {
-          setError('');
-          setPerson(signedInSchema.parse(await res.json()));
-          return;
-        }
-        setError(await readError(res));
-      } catch {
-        setError(OFFLINE);
+        setError(messageOf(problem));
+        setAttempt((n) => n + 1);
       }
-      setAttempt((n) => n + 1);
     }
 
     async function showButton() {
       try {
-        const res = await fetch('/auth/google/start');
-        if (!res.ok) {
-          setError(await readError(res));
-          setFailed(true);
-          return;
-        }
-        const start = signInStartSchema.parse(await res.json());
-        const google = await loadGoogle();
+        const start = await get('/auth/google/start', signInStartSchema);
+        const google = await loadGoogle().catch(() => {
+          throw new ApiError("Couldn't load Google sign-in. Check your internet and try again.");
+        });
         if (!current || !button.current) return;
         setDomain(start.allowedDomain);
         google.initialize({
@@ -60,9 +40,9 @@ export function SignIn() {
         });
         button.current.replaceChildren();
         google.renderButton(button.current, { theme: 'outline', size: 'large', text: 'signin_with', width: '300' });
-      } catch {
+      } catch (problem) {
         if (!current) return;
-        setError(OFFLINE);
+        setError(messageOf(problem));
         setFailed(true);
       }
     }
@@ -71,34 +51,18 @@ export function SignIn() {
     return () => {
       current = false;
     };
-  }, [attempt]);
+  }, [attempt, onSignedIn]);
 
   function again() {
-    setPerson(undefined);
     setError('');
     setFailed(false);
     setAttempt((n) => n + 1);
   }
 
-  if (person) {
-    return (
-      <main>
-        <h1>Sign-in works</h1>
-        <p role="status">
-          Google confirmed <b>{person.name || 'this account'}</b>, {person.email}.
-        </p>
-        <p className="mute">This is only a test. Nothing was saved, and you are not signed in to anything yet.</p>
-        <button type="button" onClick={again}>
-          Try another account
-        </button>
-      </main>
-    );
-  }
-
   return (
     <main>
       <h1>Sign in</h1>
-      <p>{domain ? `Use your @${domain} account.` : 'Loading Google sign-in.'}</p>
+      <p>{domain ? `Use your @${domain} account.` : failed ? '' : 'Loading Google sign-in.'}</p>
       <div ref={button} className="google" hidden={failed} />
       <p role="alert" className="error">
         {error}

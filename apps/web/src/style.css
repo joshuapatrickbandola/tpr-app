@@ -3,7 +3,9 @@
   --white-1: #ffffff;
   --black-1: #111111;
   --black-3: #555555;
+  --black-4: #aaaaaa;
   --red-1: #bf2929;
+  --divider: #d0d0d0;
 }
 * { box-sizing: border-box; }
 body {
@@ -12,15 +14,33 @@ body {
   color: var(--black-1);
   font: 400 14px/1.4 Aileron, 'Helvetica Neue', Arial, sans-serif;
 }
-main { max-width: 390px; margin: auto; padding: 24px 22px; display: grid; gap: 16px; }
+main, footer { max-width: 390px; margin: auto; padding: 24px 22px; display: grid; gap: 16px; }
+footer { gap: 0; padding-top: 0; }
+form { display: grid; gap: 16px; }
 h1, p { margin: 0; }
 h1 { font-size: 24px; font-weight: 600; line-height: 1.2; }
-b { font-weight: 600; }
-p { overflow-wrap: anywhere; }
-.mute { color: var(--black-3); font-size: 12px; font-weight: 300; }
+p, span { overflow-wrap: anywhere; }
+.sub, .mute { font-size: 12px; font-weight: 300; }
+.mute { color: var(--black-3); }
 .google { min-height: 44px; }
 .error { color: var(--red-1); }
 .error:empty { display: none; }
+label { display: grid; gap: 7px; font-weight: 600; }
+input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0.75px solid var(--black-4);
+  border-radius: 8px;
+  background: var(--white-1);
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+::placeholder { color: #767676; font-weight: 300; }
+fieldset { margin: 0; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: 9px; font-weight: 600; }
 button {
   min-height: 48px;
   border: 0;
@@ -31,4 +51,28 @@ button {
   font-weight: 600;
   cursor: pointer;
 }
+button:disabled { opacity: 0.4; cursor: default; }
+.plain {
+  min-height: 44px;
+  padding: 0;
+  justify-self: start;
+  background: none;
+  color: var(--black-1);
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  min-height: 44px;
+  padding: 6px 16px;
+  border: 0.75px solid var(--black-4);
+  border-radius: 22px;
+  background: none;
+  color: var(--black-1);
+  font-weight: 400;
+}
+.chip[aria-pressed='true'] { border-color: var(--black-1); background: var(--black-1); color: var(--white-1); }
+.list { margin: 0; padding: 0; list-style: none; }
+.list li { display: grid; padding: 9px 0; border-bottom: 0.5px solid var(--divider); }
 :focus-visible { outline: 2px solid var(--black-1); outline-offset: 2px; }

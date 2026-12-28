@@ -8,11 +8,14 @@
     "typecheck": "tsc -p ."
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "@tpr/shared": "*",
     "hono": "^5.0.6",
     "jose": "^6.3.1"
   },
   "devDependencies": {
-    "wrangler": "^4.177.0"
+    "@types/node": "^26.6.12",
+    "wrangler": "^4.177.0",
+    "@tpr/db": "*"
   }
 }

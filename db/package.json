@@ -18,5 +18,8 @@
   },
   "dependencies": {
     "@tpr/shared": "*"
+  },
+  "exports": {
+    "./testing": "./test/testing.ts"
   }
 }
