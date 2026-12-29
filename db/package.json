@@ -12,6 +12,7 @@
     "backup": "node --env-file=../apps/api/.dev.vars backup/run.ts backup",
     "restore": "node --env-file=../apps/api/.dev.vars backup/run.ts restore",
     "restore-files": "node --env-file=../apps/api/.dev.vars backup/run.ts restore-files",
+    "start:check": "node start/run.ts",
     "live:migrate": "node --env-file=../apps/api/.live.vars live/run.ts database && node --env-file=../apps/api/.live.vars ../node_modules/node-pg-migrate/bin/node-pg-migrate.js up -m migrations",
     "live:check": "node --env-file=../apps/api/.live.vars live/run.ts all",
     "live:backup": "node --env-file=../apps/api/.live.vars backup/run.ts --live backup",
@@ -27,7 +28,9 @@
     "wrangler": "^4.177.0"
   },
   "dependencies": {
-    "@tpr/shared": "*"
+    "@tpr/shared": "*",
+    "read-excel-file": "9.3.32",
+    "write-excel-file": "4.1.23"
   },
   "exports": {
     "./testing": "./test/testing.ts"

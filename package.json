@@ -28,6 +28,7 @@
     "db:backup": "npm run backup -w @tpr/db",
     "db:restore": "npm run restore -w @tpr/db --",
     "db:restore-files": "npm run restore-files -w @tpr/db --",
+    "start:check": "npm run start:check -w @tpr/db --",
     "live:migrate": "npm run live:migrate -w @tpr/db",
     "live:check": "npm run live:check -w @tpr/db",
     "live:backup": "npm run live:backup -w @tpr/db",
