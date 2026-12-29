@@ -344,3 +344,11 @@ dd a { display: inline-grid; align-items: center; min-height: 44px; margin: -13p
 .join-code { display: grid; justify-items: center; gap: 4px; text-align: center; }
 .join-code b { font-size: 28px; letter-spacing: 0.04em; }
 .qr { width: 220px; height: 220px; }
+
+/* Handover guide */
+details { border-bottom: 0.5px solid var(--divider); }
+.guide-part { display: grid; gap: 12px; padding-bottom: 18px; }
+.guide-part ol, .guide-part .goals { gap: 8px; }
+.guide { display: grid; gap: 4px; margin: 0; }
+.guide dt { color: var(--black-1); font-weight: 600; }
+.guide dd { margin: 0 0 10px; }

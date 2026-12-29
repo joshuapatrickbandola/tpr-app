@@ -8,6 +8,7 @@ const ROWS = [
   { to: 'modules', label: 'Modules', about: 'Syllabus, print counts and results' },
   { to: 'feedback', label: 'Module feedback', about: 'What tutors said' },
   { to: 'comments', label: 'Comments', about: 'Open and resolved' },
+  { to: 'guide', label: 'Handover guide', about: 'How to run the program with this app' },
 ];
 
 /** S5. The other rows come with their screens in later phases. */
