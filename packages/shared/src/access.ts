@@ -37,6 +37,7 @@ const RULES = {
   seeModuleResults: { who: ['DLR', 'ERDA'], viewOnly: true },
   seeModuleFeedback: { who: ['DLR', 'ERDA'], viewOnly: true },
   uploadModuleFiles: { who: ['DLR', 'ERDA'] },
+  writeObjectives: { who: ['DLR'] },
   readComments: { who: ['ERDA'], viewOnly: true },
   resolveComments: { who: ['ERDA'] },
   recordTiersAndGroups: { who: ['ERDA'] },

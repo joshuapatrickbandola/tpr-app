@@ -67,3 +67,13 @@ export function pathOf(lessons: SyllabusLesson[], tier: string, grade: number | 
     .map((l) => (grade ? l : { ...l, tutees: inTier.filter((o) => o.lesson === l.lesson).reduce((n, o) => n + o.tutees, 0) }))
     .sort((a, b) => a.lesson - b.lesson);
 }
+
+export const saveObjectivesSchema = z.object({
+  /** In order. Blank and repeated ones are dropped. */
+  objectives: z
+    .array(z.string().trim())
+    .transform((list) => [...new Set(list.filter(Boolean))])
+    .pipe(z.array(z.string().max(200, 'Keep each objective under 200 letters.')).max(12, 'Write 12 objectives or fewer.')),
+  /** What the person saw before editing, so two people can't undo each other's work without knowing. */
+  was: z.array(z.string()).max(100),
+});

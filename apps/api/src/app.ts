@@ -22,6 +22,7 @@ import {
   moveGroupSchema,
   privateDetailsSchema,
   recordAssessmentSchema,
+  saveObjectivesSchema,
   resolveCommentSchema,
   startingTierSchema,
   syncRequestSchema,
@@ -55,7 +56,7 @@ import { openPhoto, removePhoto, savePhoto } from './photos';
 import { getReportForm } from './reports';
 import { createSession, getSessionList } from './sessions';
 import { getVersionPage, listVersionDates, replaceCode, turnCodeOff } from './versions';
-import { getSyllabus } from './syllabus';
+import { getSyllabus, saveObjectives } from './syllabus';
 import { sync } from './sync';
 import { getTutee, listTutees, openPrivateDetails, type Access } from './tutees';
 
@@ -285,6 +286,18 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     const { db, access } = c.var;
     const allowed = can(access.actor, 'seeModuleResults') && can(access.actor, 'seeModuleFeedback');
     return allowed ? c.json(await getSyllabus(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.put('/modules/:id{[0-9]{1,9}}/objectives', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'writeObjectives')) return c.json(NOT_FOUND, 404);
+    const body = saveObjectivesSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json(NOT_VALID, 400);
+    const result = await saveObjectives(db, access, Number(c.req.param('id')), body.data);
+    if (result === 'no_module') return c.json(NOT_FOUND, 404);
+    return result === 'saved'
+      ? c.body(null, 204)
+      : c.json({ error: 'Someone else changed these objectives. Copy what you typed, then open this module again.' }, 409);
   });
 
   // The request body is the PDF itself.

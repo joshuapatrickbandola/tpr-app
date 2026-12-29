@@ -81,3 +81,26 @@ export async function getSyllabus(db: Database, versionId: number): Promise<Syll
     lessons,
   };
 }
+
+/** Only this version's module changes. Copies in other versions keep theirs. */
+export async function saveObjectives(
+  db: Database,
+  { versionId, userId }: { versionId: number; userId: string },
+  moduleId: number,
+  { objectives, was }: { objectives: string[]; was: string[] },
+): Promise<'saved' | 'no_module' | 'changed'> {
+  const [module] = await select(db, 'SELECT id FROM modules WHERE id = $1 AND version_id = $2', [moduleId, versionId]);
+  if (!module) return 'no_module';
+  const saved = await select(
+    db,
+    `WITH saved AS (
+       UPDATE modules SET objectives = $3::text[] WHERE id = $1 AND version_id = $2 AND objectives = $4::text[] RETURNING id
+     ), logged AS (
+       INSERT INTO audit_log (version_id, user_id, action, entity, entity_id, happened_at)
+       SELECT $2, $5::uuid, 'save_objectives', 'module', id::text, now() FROM saved
+     )
+     SELECT id FROM saved`,
+    [moduleId, versionId, objectives, was, userId],
+  );
+  return saved.length > 0 ? 'saved' : 'changed';
+}

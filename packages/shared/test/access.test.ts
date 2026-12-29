@@ -30,6 +30,7 @@ const TABLE: Record<Permission, string[]> = {
   seeModuleResults: [...DLR, ...ERDA],
   seeModuleFeedback: [...DLR, ...ERDA],
   uploadModuleFiles: [...DLR, ...ERDA],
+  writeObjectives: DLR,
   readComments: ERDA,
   resolveComments: ERDA,
   recordTiersAndGroups: ERDA,

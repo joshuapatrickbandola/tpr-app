@@ -1,6 +1,7 @@
-import { dependsOnGrade, FILE_KINDS, pathOf, syllabusSchema, TIERS as TIER_ORDER, tiersFor, type Subject, type Syllabus, type SyllabusModule } from '@tpr/shared';
-import { useState } from 'react';
+import { dependsOnGrade, FILE_KINDS, pathOf, saveObjectivesSchema, syllabusSchema, TIERS as TIER_ORDER, tiersFor, type Subject, type Syllabus, type SyllabusModule } from '@tpr/shared';
+import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { messageOf, send } from './api';
 import { Files } from './Files';
 import { lessonName, longDate, SUBJECTS, TIERS } from './labels';
 import { Loading, Screen, Seg } from './Screen';
@@ -114,10 +115,11 @@ function Dots({ data, module }: { data: Syllabus; module: SyllabusModule }) {
 }
 
 /** S12 */
-export function SyllabusModuleScreen({ versionId, canUpload }: { versionId: number; canUpload: boolean }) {
+export function SyllabusModuleScreen({ versionId, canUpload, canWrite }: { versionId: number; canUpload: boolean; canWrite: boolean }) {
   const { moduleId } = useParams();
-  const [uploads, setUploads] = useState(0);
-  const { data, error, retry } = useSyllabus(versionId, uploads);
+  const [changes, setChanges] = useState(0);
+  const reload = () => setChanges((n) => n + 1);
+  const { data, error, retry } = useSyllabus(versionId, changes);
   const back = (useLocation().state as { back?: string } | null)?.back ?? `/v/${versionId}/modules`;
   const module = data?.modules.find((m) => String(m.id) === moduleId);
   if (!data || !module) {
@@ -148,15 +150,11 @@ export function SyllabusModuleScreen({ versionId, canUpload }: { versionId: numb
       <Results data={data} module={module} />
       <section>
         <h2>Files</h2>
-        <Files versionId={versionId} module={module} {...(canUpload && { onChange: () => setUploads((n) => n + 1) })} />
+        <Files versionId={versionId} module={module} {...(canUpload && { onChange: reload })} />
       </section>
       <section>
         <h2>What tutees learn</h2>
-        <ul className="goals">
-          {module.objectives.map((goal) => (
-            <li key={goal}>{goal}</li>
-          ))}
-        </ul>
+        <Objectives versionId={versionId} module={module} canWrite={canWrite} onSaved={reload} />
       </section>
       <section>
         <h2>Tutor feedback</h2>
@@ -164,6 +162,81 @@ export function SyllabusModuleScreen({ versionId, canUpload }: { versionId: numb
         <FeedbackCards module={module} />
       </section>
     </Screen>
+  );
+}
+
+function Objectives({ versionId, module, canWrite, onSaved }: { versionId: number; module: SyllabusModule; canWrite: boolean; onSaved: () => void }) {
+  const { objectives } = module;
+  /** What they are typing, and what was saved when they started. Null when not editing. */
+  const [draft, setDraft] = useState<{ text: string; was: string[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!draft) return;
+    const checked = saveObjectivesSchema.safeParse({ objectives: draft.text.split('\n'), was: draft.was });
+    if (!checked.success) return setProblem(checked.error.issues[0]!.message);
+    setBusy(true);
+    setProblem('');
+    try {
+      await send(`/v/${versionId}/modules/${module.id}/objectives`, checked.data, 'PUT');
+      setDraft(null);
+      onSaved();
+    } catch (failure) {
+      setProblem(messageOf(failure));
+    }
+    setBusy(false);
+  }
+
+  if (draft) {
+    return (
+      <form onSubmit={(e) => void save(e)}>
+        <label>
+          <span>
+            Objectives <small>One per line</small>
+          </span>
+          <textarea rows={6} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} autoFocus />
+        </label>
+        <p role="alert" className="error" hidden={!problem}>
+          {problem}
+        </p>
+        <div className="two">
+          <button type="submit" disabled={busy}>
+            {busy ? 'Saving' : 'Save'}
+          </button>
+          <button
+            type="button"
+            className="alt"
+            disabled={busy}
+            onClick={() => {
+              setDraft(null);
+              setProblem('');
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="stack">
+      {objectives.length === 0 ? (
+        <p className="mute">Not written yet.</p>
+      ) : (
+        <ul className="goals">
+          {objectives.map((goal) => (
+            <li key={goal}>{goal}</li>
+          ))}
+        </ul>
+      )}
+      {canWrite && (
+        <button type="button" className="alt" onClick={() => setDraft({ text: objectives.join('\n'), was: objectives })}>
+          {objectives.length === 0 ? 'Write objectives' : 'Edit objectives'}
+        </button>
+      )}
+    </div>
   );
 }
 

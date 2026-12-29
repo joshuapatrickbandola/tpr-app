@@ -107,6 +107,7 @@ export function ModuleScreen(props: Props) {
       </section>
       <section>
         <h2>What tutees learn</h2>
+        {module.objectives.length === 0 && <p className="mute">Not written yet.</p>}
         <ul className="goals">
           {module.objectives.map((goal) => (
             <li key={goal}>{goal}</li>

@@ -1,7 +1,7 @@
 import { seed, setDay, STAFF, TUTORS } from '@tpr/db/testing';
 import { syllabusSchema } from '@tpr/shared';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { createTestApi } from './helpers';
+import { createTestApi, env } from './helpers';
 
 let api: Awaited<ReturnType<typeof createTestApi>>;
 let version: number;
@@ -93,4 +93,28 @@ it('is for DLR and ERDA only', async () => {
   expect((await api.get(`/v/${version}/modules`, await as('DEE'))).status).toBe(404);
   expect((await api.get(`/v/${version}/modules`, await api.signInAs(TUTORS[1]!.email))).status).toBe(404);
   expect((await api.get(`/v/${version}/modules`, dlr, { 'X-View': 'tutor' })).status).toBe(404);
+});
+
+it('lets only DLR write objectives, and tells the second of two people', async () => {
+  const module = await number(3);
+  const put = (body: object, who = dlr, id = module.id, v = version) =>
+    api.app.request(`/api/v/${v}/modules/${id}/objectives`, { method: 'PUT', headers: { cookie: who, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
+  const was = module.objectives;
+  const objectives = [' Multiply by 2 ', '', 'Multiply by 5', 'Multiply by 2'];
+
+  for (const s of STAFF.filter((x) => x.division !== 'DLR')) expect((await put({ objectives, was }, await api.signInAs(s.email))).status).toBe(404);
+  expect((await put({ objectives, was }, await api.signInAs(TUTORS[1]!.email))).status).toBe(404);
+  const others = await one<{ id: number; v: number }>(`SELECT id, version_id AS v FROM modules WHERE version_id <> ${version} LIMIT 1`);
+  expect((await put({ objectives, was }, dlr, others.id)).status).toBe(404);
+  expect((await put({ objectives, was }, dlr, others.id, others.v)).status).toBe(404);
+  expect((await put({ objectives: ['x'.repeat(201)], was })).status).toBe(400);
+  expect((await number(3)).objectives).toEqual(was);
+
+  expect((await put({ objectives, was })).status).toBe(204);
+  expect((await number(3)).objectives).toEqual(['Multiply by 2', 'Multiply by 5']);
+  expect((await put({ objectives: ['Late'], was })).status).toBe(409);
+  expect((await number(3)).objectives).toEqual(['Multiply by 2', 'Multiply by 5']);
+  expect((await put({ objectives: [], was: ['Multiply by 2', 'Multiply by 5'] })).status).toBe(204); // back to not written
+  expect((await put({ objectives: was, was: [] })).status).toBe(204);
+  expect(await one(`SELECT action, entity_id FROM audit_log WHERE action = 'save_objectives' LIMIT 1`)).toEqual({ action: 'save_objectives', entity_id: String(module.id) });
 });
