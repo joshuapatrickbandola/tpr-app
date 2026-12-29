@@ -144,7 +144,9 @@ h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
   text-decoration: none;
 }
 .row { display: grid; align-content: center; }
-.report-row { display: flex; align-items: center; gap: 12px; }
+.report-row, .replace > div { display: flex; align-items: center; gap: 12px; }
+.replace { display: grid; gap: 10px; padding: 8px 6px; }
+.replace + .replace { border-top: 0.75px solid var(--divider); }
 .grow { flex: 1; min-width: 0; }
 .row-sub { display: block; margin-top: 1px; color: var(--black-3); font-size: 12px; font-weight: 300; line-height: 15px; }
 .subject { color: var(--black-3); font-size: 12px; font-weight: 600; }

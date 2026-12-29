@@ -41,7 +41,7 @@ beforeAll(async () => {
 beforeEach(() => {
   body = {
     copyFrom: open, name: `Sample Term ${number++}`, startsOn: '2027-02-06', endsOn: '2027-05-29',
-    deputies: { ERDA: NEXT, DEE: '', DLR: '' }, people: [], leaveOutTutors: [], tutees: [], leaveOutTutees: [], newSchoolYear: false, keepTiers: true,
+    deputies: { ERDA: NEXT, DEE: '', DLR: '' }, replaceModules: [], people: [], leaveOutTutors: [], tutees: [], leaveOutTutees: [], newSchoolYear: false, keepTiers: true,
   };
 });
 afterAll(() => api.db.close());
@@ -220,4 +220,33 @@ it('refuses a pasted email from outside the school', async () => {
   expect((await send({ people: [{ name: 'Sample', email: 'sample.one@example.com', role: 'tutor' }] })).status).toBe(400);
   expect((await send({ people: [{ name: 'Sample', email: 'sample.dep@student.ateneo.edu', role: 'ERDA deputy' }] })).status).toBe(400);
   expect(await count('versions')).toBe(versions);
+});
+
+it('puts a new module in the place of an old one, in every tier, and leaves the old version alone', async () => {
+  const before = await picture(open);
+  const { modules } = copyPreviewSchema.parse(await (await api.get(`/v/${open}/copy-preview`, who.deputy)).json());
+  expect(modules).toHaveLength(18);
+  const math = (number: number) => modules.find((m) => m.subject === 'math' && m.number === number)!;
+  expect(math(1).hasPdfs).toBe(true);
+  const other = await one<{ id: number; title: string }>(`SELECT id, title FROM modules WHERE version_id = ${closed} LIMIT 1`);
+  const id = await create({
+    replaceModules: [{ id: math(1).id, title: ' Sample Decimals ' }, { id: math(7).id, title: 'Sample Ratios' }, { id: other.id, title: 'Not from this version' }],
+  });
+  expect(await picture(open)).toBe(before);
+  const copied = await rows<{ number: number; title: string; objectives: string[]; files: number }>(
+    `SELECT number, title, objectives, (SELECT count(*)::int FROM module_files WHERE module_id = m.id) AS files
+     FROM modules m WHERE version_id = ${id} AND subject = 'math' ORDER BY number`,
+  );
+  expect(copied[0]).toEqual({ number: 1, title: 'Sample Decimals', objectives: [], files: 0 });
+  expect(copied[6]).toEqual({ number: 7, title: 'Sample Ratios', objectives: [], files: 0 });
+  expect(copied[1]!.title).toBe(math(2).title);
+  expect(copied[1]!.objectives.length).toBeGreaterThan(0);
+  expect(await count(`modules WHERE version_id = ${id}`)).toBe(18);
+  expect(await count(`modules WHERE title = 'Not from this version'`)).toBe(0);
+  // Every tier still has six lessons, and the new module sits where the old one did.
+  const places = (v: number, title: string) => rows(`SELECT l.tier, l.grade, l.lesson, l.continued FROM path_lessons l JOIN modules m ON m.id = l.module_id
+    WHERE l.version_id = ${v} AND m.subject = 'math' AND m.title = '${title}' ORDER BY 1, 2, 3`);
+  expect(await places(id, 'Sample Ratios')).toEqual(await places(open, math(7).title));
+  expect(await places(id, 'Sample Ratios')).toHaveLength(4); // Basic and Intermediate, two grades
+  expect(await count(`path_lessons WHERE version_id = ${id}`)).toBe(await count(`path_lessons WHERE version_id = ${open}`));
 });

@@ -76,7 +76,7 @@ export type VersionPage = z.infer<typeof versionPageSchema>;
 
 export const copyPreviewSchema = z.object({
   name: z.string(),
-  modules: z.number(),
+  modules: z.array(z.object({ id: z.number(), subject: z.enum(['math', 'english']), number: z.number(), title: z.string(), hasPdfs: z.boolean() })),
   tutors: z.array(z.object({ id: z.string(), name: z.string(), email: z.string() })),
   tutees: z.array(z.object({ id: z.string(), firstName: z.string(), lastName: z.string(), grade: z.number() })),
 });
@@ -104,6 +104,11 @@ export const createVersionSchema = z
         if (wrong) ctx.addIssue({ code: 'custom', message: `Check this email: ${wrong}` });
         if (new Set(emails).size < emails.length) ctx.addIssue({ code: 'custom', message: 'Each deputy needs a different email.' });
       }),
+    /** Old modules that a new one takes the place of, in every tier. It starts without PDFs or objectives. */
+    replaceModules: z
+      .array(z.object({ id: z.number().int().positive(), title: z.string().trim().min(1, 'Type a title for each new module, or keep the old one.').max(120) }))
+      .max(100)
+      .refine((list) => new Set(list.map((m) => m.id)).size === list.length, 'A module can only be replaced once.'),
     /** Added to the returning tutors. Someone who is both takes the role given here. */
     people: z
       .array(z.object({ name: z.string().trim().min(1).max(100), email: emailSchema, role: z.enum(NEW_ROLES) }))

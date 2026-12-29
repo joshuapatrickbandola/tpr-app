@@ -62,7 +62,7 @@ describe('createVersionSchema', () => {
   const GOOD = {
     copyFrom: 1, name: ' 2627 Second Term ', startsOn: '2027-02-06', endsOn: '2027-05-29',
     deputies: { ERDA: ' Sample.One@student.ateneo.edu', DEE: '', DLR: null }, newSchoolYear: false, keepTiers: true,
-    people: [], leaveOutTutors: [], tutees: [], leaveOutTutees: [],
+    replaceModules: [], people: [], leaveOutTutors: [], tutees: [], leaveOutTutees: [],
   };
   const problem = (changes: object) => {
     const { error } = createVersionSchema.safeParse({ ...GOOD, ...changes });
@@ -85,6 +85,11 @@ describe('createVersionSchema', () => {
     expect(problem({ deputies: { ...GOOD.deputies, DEE: 'someone' } })).toEqual(['deputies: Check this email: someone']);
     expect(problem({ deputies: { ...GOOD.deputies, DEE: 'sample.one@student.ateneo.edu' } })).toEqual(['deputies: Each deputy needs a different email.']);
     expect(problem({ newSchoolYear: null })).toEqual(['newSchoolYear: Choose whether this is a new school year.']);
+  });
+
+  it('needs one title for each replaced module', () => {
+    expect(problem({ replaceModules: [{ id: 3, title: ' ' }] })).toEqual(['replaceModules: Type a title for each new module, or keep the old one.']);
+    expect(problem({ replaceModules: [{ id: 3, title: 'A' }, { id: 3, title: 'B' }] })).toEqual(['replaceModules: A module can only be replaced once.']);
   });
 
   it('refuses people and tutees listed twice', () => {

@@ -3,10 +3,12 @@ import { select, type Database } from './database';
 
 /** What a copy of this version would bring. */
 export async function previewCopy(db: Database, versionId: number): Promise<CopyPreview> {
-  const [[version], tutors, tutees] = await Promise.all([
-    select<{ name: string; modules: number }>(
+  const [[version], modules, tutors, tutees] = await Promise.all([
+    select<{ name: string }>(db, 'SELECT name FROM versions WHERE id = $1', [versionId]),
+    select<CopyPreview['modules'][number]>(
       db,
-      'SELECT name, (SELECT count(*)::int FROM modules WHERE version_id = v.id) AS modules FROM versions v WHERE id = $1',
+      `SELECT id, subject, number, title, EXISTS (SELECT FROM module_files WHERE module_id = m.id) AS "hasPdfs"
+       FROM modules m WHERE version_id = $1 ORDER BY subject, number`,
       [versionId],
     ),
     select<CopyPreview['tutors'][number]>(
@@ -22,7 +24,7 @@ export async function previewCopy(db: Database, versionId: number): Promise<Copy
       [versionId],
     ),
   ]);
-  return { ...version!, tutors, tutees };
+  return { ...version!, modules, tutors, tutees };
 }
 
 export type CreateResult = { id: number } | { problem: string };
@@ -83,13 +85,15 @@ export async function createVersion(db: Database, userId: string, input: CreateV
          AND m.user_id <> ALL ($12::uuid[])
      ), added AS (
        INSERT INTO modules (version_id, subject, number, title, objectives)
-       SELECT v.id, m.subject, m.number, m.title, m.objectives FROM v, modules m WHERE m.version_id = $1 RETURNING id, subject, number
+       SELECT v.id, m.subject, m.number, coalesce(new.title, m.title), CASE WHEN new.id IS NULL THEN m.objectives ELSE '{}' END
+       FROM v, modules m LEFT JOIN unnest($18::int[], $19::text[]) AS new (id, title) ON new.id = m.id WHERE m.version_id = $1 RETURNING id, subject, number
      ), pairs AS (
        SELECT old.id AS old_id, added.id AS new_id FROM modules old JOIN added USING (subject, number) WHERE old.version_id = $1
      ), files AS (
        INSERT INTO module_files (module_id, kind, file_key, uploaded_by, uploaded_at)
        SELECT pairs.new_id, f.kind, f.file_key, f.uploaded_by, f.uploaded_at
        FROM pairs JOIN (SELECT DISTINCT ON (module_id, kind) * FROM module_files ORDER BY module_id, kind, version DESC) f ON f.module_id = pairs.old_id
+       WHERE pairs.old_id <> ALL ($18::int[])
      ), paths AS (
        INSERT INTO path_lessons (version_id, subject, tier, grade, lesson, module_id, continued)
        SELECT v.id, l.subject, l.tier, l.grade, l.lesson, pairs.new_id, l.continued
@@ -131,6 +135,7 @@ export async function createVersion(db: Database, userId: string, input: CreateV
       people.map((p) => p.email), people.map((p) => p.division), input.newSchoolYear, input.keepTiers,
       people.map((p) => p.name), people.map((p) => p.kind), input.leaveOutTutors, input.leaveOutTutees,
       profiles.ids, input.tutees.map((t) => t.firstName), input.tutees.map((t) => t.lastName), input.tutees.map((t) => t.grade),
+      input.replaceModules.map((m) => m.id), input.replaceModules.map((m) => m.title),
     ],
   ).catch((error: { code?: string; constraint?: string }) => {
     if (error.code === '23505' && error.constraint === 'versions_name_key') return [];
