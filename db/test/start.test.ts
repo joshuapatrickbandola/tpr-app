@@ -5,7 +5,7 @@ import readXlsxFile from 'read-excel-file/node';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import writeXlsxFile from 'write-excel-file/node';
 import { applyCheck } from '../start/corrections.ts';
-import { lessonAfter, planStart, type Answer, type Saturday, type Tabs } from '../start/progress.ts';
+import { lessonAfter, planStart, volunteerKey, type Answer, type Saturday, type Tabs } from '../start/progress.ts';
 import { saveStart, type Term } from '../start/save.ts';
 import { readCheck, readStart, writeCheck, type Check } from '../start/sheets.ts';
 import { createTestDatabase } from './database.ts';
@@ -177,7 +177,7 @@ it('gives the same plan from real Excel files, and writes a sheet to correct', a
   // Nothing typed yet, then an old sheet after the attendance changed.
   const check = await readCheck(file, plan);
   expect(check.tutees.math.get('S1')).toMatchObject({ row: 2, tier: '', lesson: '' });
-  expect(check.roles.get('dee@student.ateneo.edu')).toEqual({ row: 3, role: '' });
+  expect(check.roles.get('dee@student.ateneo.edu person, dee')).toEqual({ row: 3, role: '' });
   const changed = tabs();
   changed.Sessions[2]!.students = 'S1';
   await expect(readCheck(file, planStart(changed, DAYS))).rejects.toThrow(/^Row 5 of the "Math" tab changed outside the yellow columns/);
@@ -195,7 +195,7 @@ function corrected({ math = {}, roles = {} }: { math?: Record<string, { tier?: s
   const role: Record<string, string> = { 'dee@student.ateneo.edu': 'dee pool', 'tino.tutor@student.ateneo.edu': 'ERDA Deputy', ...roles };
   const check: Check = {
     tutees: { math: typed({ S4: { tier: 'Basic' }, ...math }), english: typed({}) },
-    roles: new Map(plan.volunteers.map((v, i) => [v.email, { row: i + 2, role: role[v.email] ?? '' }])),
+    roles: new Map(plan.volunteers.map((v, i) => [volunteerKey(v.email, v.name), { row: i + 2, role: role[v.email] ?? '' }])),
   };
   return { fixed, plan, check };
 }
@@ -227,13 +227,25 @@ it('lists every problem by row, and never by name', () => {
       'Row 3 of Math: "Your lesson" can be 1 to 6.',
       'Row 5 of Math needs a tier in "Your tier".',
       'Row 3 of Volunteers needs "DEE deputy" or "DEE pool" in "Your role".',
-      'Row 4 of Volunteers: "Your role" can be Tutor, or a division and then deputy or pool, such as ERDA deputy.',
+      'Row 4 of Volunteers: "Your role" can be Tutor, Leave out, or a division and then deputy or pool, such as ERDA deputy.',
     ].join('\n'),
   );
   const noErda = corrected({ roles: { 'tino.tutor@student.ateneo.edu': 'ERDA pool' } });
   expect(() => applyCheck(noErda.plan, noErda.check)).toThrow('Give at least one volunteer the role ERDA deputy.');
-  const twice = planStart(tabs(), DAYS);
-  expect(() => applyCheck(twice, corrected().check)).toThrow(/Two volunteers have the same email/);
+});
+
+it('leaves out one of two rows with the same email, and keeps the details of the other', async () => {
+  const { fixed, check } = corrected();
+  fixed.Volunteers.push({ ...fixed.Volunteers[2]!, volunteer_id: 'V8', fullname: 'Someone Else', contact: '0900 555 0199' });
+  const plan = planStart(fixed, DAYS);
+  check.roles.set(volunteerKey('dee@student.ateneo.edu', 'Someone Else'), { row: 5, role: '' });
+  expect(() => applyCheck(plan, check)).toThrow(/Two volunteers have the same email/);
+  check.roles.get(volunteerKey('dee@student.ateneo.edu', 'Someone Else'))!.role = 'leave out';
+  const db = await createTestDatabase();
+  await saveStart(db, applyCheck(plan, check), fixed, TERM);
+  const { rows } = await db.query(`SELECT full_name, contact_number FROM users WHERE email = 'dee@student.ateneo.edu'`);
+  expect(rows).toEqual([{ full_name: 'Dee Person', contact_number: '0900 555 0102' }]);
+  await db.close();
 });
 
 it('counts someone listed twice once, with the attendance of both rows', async () => {

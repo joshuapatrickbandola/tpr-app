@@ -1,5 +1,8 @@
 import { cohortOf, isAllowedEmail, standardPath, TIERS, type Grade, type Subject, type Tier } from '@tpr/shared';
 
+/** Tells volunteers apart, because two rows can share an email by mistake. */
+export const volunteerKey = (email: string, name: string) => `${email} ${name}`.toLowerCase();
+
 /** One row of a tab, by heading. */
 export type Row = Record<string, string | number | boolean | Date | null>;
 export type Tabs = Record<'Students' | 'Volunteers' | 'Sessions' | 'Reports' | 'Groups' | 'Modules' | 'G5 Roster' | 'G6 Roster', Row[]>;

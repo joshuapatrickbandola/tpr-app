@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { contactSchema, JOIN_LETTERS, privateDetailsSchema, sessionDeadlines, standardPath, type Grade, type Subject } from '@tpr/shared';
 import { addSyllabus, insert, select, type Database } from '../seed/seed.ts';
 import type { FinalPlan } from './corrections.ts';
-import type { Row, Tabs } from './progress.ts';
+import { volunteerKey, type Row, type Tabs } from './progress.ts';
 
 export interface Term {
   name: string;
@@ -52,9 +52,9 @@ export async function saveStart(db: Database, plan: FinalPlan, tabs: Tabs, term:
     if (found!.used) throw new Error('The database already has records, so nothing was saved.');
 
     // Volunteers
-    const volunteerRows = new Map(tabs.Volunteers.map((v, i) => [text(v.email).toLowerCase(), { v, row: i + 2 }]));
+    const volunteerRows = new Map(tabs.Volunteers.map((v, i) => [volunteerKey(text(v.email), text(v.fullname)), { v, row: i + 2 }]));
     const users = plan.volunteers.map(({ name, email, role }) => {
-      const { v, row } = volunteerRows.get(email)!;
+      const { v, row } = volunteerRows.get(volunteerKey(email, name))!;
       const contact = contactSchema.parse(
         keepValid(
           {

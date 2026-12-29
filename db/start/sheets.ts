@@ -2,7 +2,7 @@ import type { Subject } from '@tpr/shared';
 import readXlsxFile from 'read-excel-file/node';
 import writeXlsxFile, { type SheetData } from 'write-excel-file/node';
 import { MODULES } from '../seed/modules.ts';
-import type { Plan, Progress, Row, Saturday, Tabs } from './progress.ts';
+import { volunteerKey, type Plan, type Progress, type Row, type Saturday, type Tabs } from './progress.ts';
 
 const FROM_APP = {
   Students: ['student_id', 'fullname', 'grade_level', 'allow_assignments', 'conditions', 'parent_name', 'phone', 'address', 'preferred_hospital'],
@@ -119,7 +119,7 @@ export async function writeCheck(file: string, plan: Plan, saturdays: string[]):
 export interface Check {
   /** By tutee ID. `row` is the row in the sheet, for messages without names. */
   tutees: Record<Subject, Map<string, { row: number; tier: string; lesson: string }>>;
-  /** By email. */
+  /** By `volunteerKey`. */
   roles: Map<string, { row: number; role: string }>;
 }
 
@@ -146,9 +146,9 @@ export async function readCheck(file: string, plan: Plan): Promise<Check> {
     }
     return new Map(expected.map(([id]) => [String(id), typed.get(String(id))!]));
   };
-  const { rows, at } = open('Volunteers', ['Email', YOURS.role]);
+  const { rows, at } = open('Volunteers', ['Volunteer', 'Email', YOURS.role]);
   return {
     tutees: { math: readTutees('Math', 'math'), english: readTutees('English', 'english') },
-    roles: new Map(rows.map((r, i) => [text(r[at[0]!]).toLowerCase(), { row: i + 2, role: text(r[at[1]!]) }])),
+    roles: new Map(rows.map((r, i) => [volunteerKey(text(r[at[1]!]), text(r[at[0]!])), { row: i + 2, role: text(r[at[2]!]) }])),
   };
 }

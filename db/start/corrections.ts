@@ -1,5 +1,5 @@
 import { standardPath, tiersFor, type Subject } from '@tpr/shared';
-import type { Plan, Progress, Tutee } from './progress.ts';
+import { volunteerKey, type Plan, type Progress, type Tutee } from './progress.ts';
 import type { Check } from './sheets.ts';
 
 export interface Role {
@@ -51,26 +51,28 @@ export function applyCheck(plan: Plan, check: Check): FinalPlan {
   const tutees = plan.tutees.map((t) => ({ ...t, math: correct(t, 'math'), english: correct(t, 'english') }));
 
   const seen = new Set<string>();
-  const volunteers = plan.volunteers.map(({ name, email, role: listed }) => {
-    if (seen.has(email)) problems.push('Two volunteers have the same email. In ERDA_TPR.xlsx, fix the email, or make the names match if they are one person. Then make a new check sheet.');
+  const volunteers = plan.volunteers.flatMap(({ name, email, role: listed }) => {
+    const typed = check.roles.get(volunteerKey(email, name));
+    if (/^leave out$/i.test(typed?.role ?? '')) return [];
+    if (seen.has(email)) problems.push('Two volunteers have the same email. Type "Leave out" in "Your role" for one, or fix the email in ERDA_TPR.xlsx and make a new check sheet.');
     seen.add(email);
-    const typed = check.roles.get(email);
     if (!typed) {
       problems.push('A volunteer is not in the check sheet. Make a new one.');
-      return { name, email, role: TUTOR };
+      return [];
     }
     const role = readRole(typed.role || listed);
     if (!role) {
       problems.push(
         typed.role
-          ? `Row ${typed.row} of Volunteers: "Your role" can be Tutor, or a division and then deputy or pool, such as ERDA deputy.`
+          ? `Row ${typed.row} of Volunteers: "Your role" can be Tutor, Leave out, or a division and then deputy or pool, such as ERDA deputy.`
           : `Row ${typed.row} of Volunteers needs "${listed} deputy" or "${listed} pool" in "Your role".`,
       );
     }
-    return { name, email, role: role ?? TUTOR };
+    return [{ name, email, role: role ?? TUTOR }];
   });
-  for (const [email, { row }] of check.roles) {
-    if (email && !seen.has(email)) problems.push(`Row ${row} of Volunteers has an email that isn't in ERDA_TPR.xlsx.`);
+  const listed = new Set(plan.volunteers.map((v) => volunteerKey(v.email, v.name)));
+  for (const [key, { row }] of check.roles) {
+    if (key.trim() && !listed.has(key)) problems.push(`Row ${row} of Volunteers isn't in ERDA_TPR.xlsx.`);
   }
   if (problems.length === 0 && !volunteers.some((v) => v.role.division === 'ERDA' && v.role.staffKind === 'deputy')) {
     problems.push('Give at least one volunteer the role ERDA deputy.');
