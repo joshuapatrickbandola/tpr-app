@@ -67,6 +67,7 @@ export function SignIn({ invitation, onSignedIn }: Props) {
 
   return (
     <main>
+      <img src="/favicon.png" alt="" className="logo" width="48" height="48" />
       <h1>{invitation?.name ? `Join ${invitation.name}` : 'Sign in'}</h1>
       {invitation?.error && (
         <p role="alert" className="error">
