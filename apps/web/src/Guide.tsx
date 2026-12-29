@@ -194,6 +194,11 @@ export function Guide({ versionId }: { versionId: number }) {
               It may still be on their phone. Have them open the app with internet and check that nothing is waiting. They shouldn't sign out or
               delete the app until then.
             </dd>
+            <dt>Someone forgot their PIN</dt>
+            <dd>
+              On the locked screen, they tap <b>Sign in with Google again</b>, then set a new PIN. This needs internet. Reports waiting to send
+              stay on their phone.
+            </dd>
             <dt>A report is held</dt>
             <dd>
               The tutee went to another tutor before the report arrived. Read it under <b>Held reports</b>, then tap <b>Accept report</b> or{' '}
@@ -218,6 +223,8 @@ export function Guide({ versionId }: { versionId: number }) {
             <li>Add a photo only with a parent's written consent. Remove it if they change their mind.</li>
             <li>Open private details only when you need them. The app records each opening.</li>
             <li>Remove volunteers who leave, so they lose access right away.</li>
+            <li>Ask everyone to use a phone with a screen lock. The app also locks after 5 minutes unused, but its PIN isn't enough alone.</li>
+            <li>Private details never open without internet. Agree on another way to reach parents in an emergency.</li>
             <li>Never lend your account. Give people their own role instead.</li>
           </ul>
         </Part>

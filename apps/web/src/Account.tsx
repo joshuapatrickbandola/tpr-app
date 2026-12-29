@@ -1,6 +1,7 @@
 import type { Me } from '@tpr/shared';
 import { Link } from 'react-router';
 import { InstallSection } from './install';
+import { ChangePin } from './Lock';
 import { WaitingBar } from './Outbox';
 import { SignOut } from './SignOut';
 
@@ -35,6 +36,7 @@ export function Account({ me, error, onSignOut }: { me: Me; error: string; onSig
         <Link to="/join" className="plain">
           Join another version
         </Link>
+        <ChangePin account={me.email} />
         <InstallSection />
         <p role="alert" className="error">
           {error}

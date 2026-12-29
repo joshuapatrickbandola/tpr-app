@@ -5,6 +5,8 @@ import { Account } from './Account';
 import { ApiError, connection, messageOf, post, send } from './api';
 import { clearCopies, keepOnly, load as loadSaved, ME } from './cache';
 import { Join } from './Join';
+import { Lock } from './Lock';
+import { forgetPin, unlock } from './pin';
 import { SignIn } from './SignIn';
 import { SignOut } from './SignOut';
 import { sync } from './sync';
@@ -67,10 +69,17 @@ export function App() {
     return sync.start(account);
   }, [account]);
 
-  async function signOut() {
+  const signedIn = useCallback(() => {
+    unlock();
+    reload();
+  }, [reload]);
+
+  /** `forgot` clears the PIN, but only once they are signed out. Otherwise anyone holding the phone could set a new one. */
+  async function signOut(forgot = false) {
     setError('');
     try {
       await send('/auth/logout');
+      if (forgot && account) forgetPin(account);
       await clearCopies();
       setMe(null);
       void navigate('/', { replace: true });
@@ -79,7 +88,7 @@ export function App() {
     }
   }
 
-  if (me === null) return <SignIn invitation={invitation} onSignedIn={reload} />;
+  if (me === null) return <SignIn invitation={invitation} onSignedIn={signedIn} />;
   if (!me) {
     return (
       <main>
@@ -102,7 +111,7 @@ export function App() {
 
   if (me.versions.length === 0) {
     return (
-      <>
+      <Lock key={me.email} account={me.email} onSignOut={(forgot) => void signOut(forgot)} error={error}>
         <Join
           key={me.waiting.join()}
           waiting={me.waiting}
@@ -117,28 +126,30 @@ export function App() {
           <span className="mute">{me.email}</span>
           <SignOut account={me.email} onSignOut={() => void signOut()} />
         </footer>
-      </>
+      </Lock>
     );
   }
 
   const home = `/v/${me.versions[0]!.id}`; // open versions come first
   return (
-    <Routes>
-      <Route path="/v/:versionId/*" element={<VersionApp me={me} />} />
-      <Route path="/account" element={<Account me={me} error={error} onSignOut={() => void signOut()} />} />
-      <Route
-        path="/join/:code?"
-        element={
-          <Join
-            waiting={me.waiting}
-            linkCode={linkCode}
-            invitation={invitation}
-            onChange={() => void load().then(() => navigate('/account'))}
-            onBack={() => void navigate('/account')}
-          />
-        }
-      />
-      <Route path="*" element={<Navigate to={home} replace />} />
-    </Routes>
+    <Lock key={me.email} account={me.email} onSignOut={(forgot) => void signOut(forgot)} error={error}>
+      <Routes>
+        <Route path="/v/:versionId/*" element={<VersionApp me={me} />} />
+        <Route path="/account" element={<Account me={me} error={error} onSignOut={() => void signOut()} />} />
+        <Route
+          path="/join/:code?"
+          element={
+            <Join
+              waiting={me.waiting}
+              linkCode={linkCode}
+              invitation={invitation}
+              onChange={() => void load().then(() => navigate('/account'))}
+              onBack={() => void navigate('/account')}
+            />
+          }
+        />
+        <Route path="*" element={<Navigate to={home} replace />} />
+      </Routes>
+    </Lock>
   );
 }
