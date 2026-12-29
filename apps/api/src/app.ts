@@ -49,6 +49,7 @@ import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './
 import { describeMe, listVersions } from './me';
 import { createVersion, previewCopy } from './copyVersion';
 import { closeVersion, getClosing } from './closing';
+import { deleteVersion, getDeleting } from './deleteVersion';
 import { deleteDraft, openDraft } from './drafts';
 import { addMember, decideRequest, getMember, listMembers, saveContact, setRole, type MemberProblem } from './members';
 import { addTutee, editPrivateDetails, editTutee, leaveVersion, setStartingTier, type TuteeProblem } from './manageTutees';
@@ -447,6 +448,19 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     if (!can(access.actor, 'manageVersions')) return c.json(NOT_FOUND, 404);
     const result = await closeVersion(db, access);
     return result === 'closed' ? c.body(null, 204) : c.json({ error: CLOSE_ERRORS[result] }, 409);
+  });
+
+  version.get('/deleting', async (c) => {
+    const { db, access } = c.var;
+    const deleting = can(access.actor, 'deleteClosedVersion') ? await getDeleting(db, access.versionId) : null;
+    return deleting ? c.json(deleting) : c.json(NOT_FOUND, 404);
+  });
+
+  version.post('/delete', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'deleteClosedVersion')) return c.json(NOT_FOUND, 404);
+    const result = await deleteVersion(db, c.env.FILES, access, 'closed');
+    return result ? c.json(result) : c.json({ error: 'Only a closed version can be deleted.' }, 409);
   });
 
   version.delete('/draft', async (c) => {

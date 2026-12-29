@@ -166,3 +166,19 @@ export const closingSchema = z.object({
   canRead: z.boolean(),
 });
 export type Closing = z.infer<typeof closingSchema>;
+
+/** What goes when a closed version is deleted. */
+export const deletingSchema = z.object({
+  closedOn: z.string().nullable(),
+  /** Includes held reports that ERDA never accepted. */
+  reports: z.number(),
+  /** Comments and module feedback */
+  comments: z.number(),
+  /** Tutees in no other version, whose profile goes too. */
+  tuteesGone: z.number(),
+  tuteesStay: z.number(),
+});
+export type Deleting = z.infer<typeof deletingSchema>;
+
+/** Stored files that couldn't be deleted. */
+export const deletedSchema = z.object({ filesLeft: z.number() });

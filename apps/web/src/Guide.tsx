@@ -175,6 +175,10 @@ export function Guide({ versionId }: { versionId: number }) {
             </li>
             <li>Close it. This can't be undone. Tutors, DEE, DLR and ERDA pools lose access, and you can still read everything.</li>
           </ol>
+          <p>
+            When Gabay no longer needs an old term's records, open its page from Versions and tap <b>Delete this version</b>. The next screen shows
+            what goes. It can't be undone, so agree on it with Gabay first. The app never deletes a term by itself.
+          </p>
         </Part>
 
         <Part title="7. When something goes wrong">

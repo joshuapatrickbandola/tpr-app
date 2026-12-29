@@ -21,6 +21,7 @@ const TABLE: Record<Permission, string[]> = {
   assignTutors: [...DEE, ...ERDA],
   seeVersionPage: ERDA,
   manageVersions: ['ERDA deputy'],
+  deleteClosedVersion: ['ERDA deputy'],
   approvePeople: ERDA,
   chooseErdaDeputy: ['ERDA deputy'],
   editContacts: ['ERDA deputy'],
@@ -46,10 +47,11 @@ describe('access table', () => {
     expect(who).toEqual(allowed);
   });
 
-  it('allows only looking in a closed version', () => {
+  it('allows only looking in a closed version, and deleting it', () => {
     const reader: Actor = { as: 'ERDA', staffKind: 'deputy', readOnly: true };
     expect(PERMISSIONS.filter((permission) => can(reader, permission))).toEqual([
       'seeVersionPage',
+      'deleteClosedVersion',
       'seeAllReports',
       'seeModuleResults',
       'seeModuleFeedback',

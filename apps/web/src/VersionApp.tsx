@@ -11,6 +11,7 @@ import { More } from './More';
 import { HeldReports, HeldReportScreen } from './HeldReports';
 import { WaitingBar } from './Outbox';
 import { CloseVersion } from './CloseVersion';
+import { DeleteVersion } from './DeleteVersion';
 import { Guide } from './Guide';
 import { NewVersion } from './NewVersion';
 import { PdfScreen } from './PdfScreen';
@@ -128,7 +129,10 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {actor && can(actor, 'manageVersions') && version.status === 'open' && (
           <Route path="version/close" element={<CloseVersion versionId={version.id} name={version.name} />} />
         )}
-        {actor && can(actor, 'seeVersionPage') && <Route path="version" element={<VersionPage versionId={version.id} canManageCode={managesPeople} canManage={can(actor, 'manageVersions')} />} />}
+        {actor && can(actor, 'deleteClosedVersion') && version.status === 'closed' && (
+          <Route path="version/delete" element={<DeleteVersion versionId={version.id} name={version.name} />} />
+        )}
+        {actor && can(actor, 'seeVersionPage') && <Route path="version" element={<VersionPage versionId={version.id} canManageCode={managesPeople} canManage={can(actor, 'manageVersions')} canDelete={can(actor, 'deleteClosedVersion')} />} />}
         {isErda && <Route path="sessions" element={<Sessions versionId={version.id} />} />}
         {isErda && <Route path="assessments" element={<Assessments versionId={version.id} />} />}
         {isErda && <Route path="assessments/:placementId" element={<AssessmentScreen versionId={version.id} />} />}

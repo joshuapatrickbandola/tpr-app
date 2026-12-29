@@ -38,13 +38,23 @@ export function Versions({ back, canCreate }: { back: string; canCreate: boolean
           ))}
         </ul>
       )}
-      <p className="mute">Closed versions stay readable for the ERDA deputy. Nothing in them can be changed.</p>
+      <p className="mute">Closed versions stay readable for the ERDA deputy, until one deletes them. Nothing in them can be changed.</p>
     </Screen>
   );
 }
 
 /** S18 */
-export function VersionPage({ versionId, canManageCode, canManage }: { versionId: number; canManageCode: boolean; canManage: boolean }) {
+export function VersionPage({
+  versionId,
+  canManageCode,
+  canManage,
+  canDelete,
+}: {
+  versionId: number;
+  canManageCode: boolean;
+  canManage: boolean;
+  canDelete: boolean;
+}) {
   const [changes, setChanges] = useState(0);
   const { data, error, retry } = useLoad(`/v/${versionId}/version`, versionPageSchema, false, { refresh: changes });
   const base = `/v/${versionId}`;
@@ -100,6 +110,11 @@ export function VersionPage({ versionId, canManageCode, canManage }: { versionId
       {status === 'open' && canManage && (
         <Link to={`${base}/version/close`} className="button alt">
           Close this version
+        </Link>
+      )}
+      {status === 'closed' && canDelete && (
+        <Link to={`${base}/version/delete`} className="button alt">
+          Delete this version
         </Link>
       )}
     </Screen>
