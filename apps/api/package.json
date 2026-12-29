@@ -6,6 +6,7 @@
     "dev": "wrangler dev --port 8787",
     "deploy:test": "wrangler deploy --env test",
     "test": "vitest run",
+    "speed": "vitest run --config speed/vitest.config.ts --reporter=verbose",
     "typecheck": "tsc -p ."
   },
   "dependencies": {
