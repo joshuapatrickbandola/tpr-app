@@ -15,59 +15,26 @@ const SUBJECTS: Subject[] = ['math', 'english'];
 const GRADES: Grade[] = [5, 6];
 const GROUPS = [1, 2, 3, 4, 5, 6];
 
-async function select<Row>(db: Database, sql: string, params: unknown[] = []): Promise<Row[]> {
+export async function select<Row>(db: Database, sql: string, params: unknown[] = []): Promise<Row[]> {
   return (await db.query(sql, params)).rows as Row[];
 }
 
 /** Adds many rows in one request. Table and column names come from this file, never from input. */
-async function insert(db: Database, table: string, rows: Record<string, unknown>[]): Promise<void> {
+export async function insert(db: Database, table: string, rows: Record<string, unknown>[]): Promise<void> {
   const columns = Object.keys(rows[0]!);
   const params: unknown[] = [];
   const values = rows.map((row) => `(${columns.map((column) => `$${params.push(row[column])}`).join(', ')})`);
   await db.query(`INSERT INTO ${table} (${columns.join(', ')}) VALUES ${values.join(', ')}`, params);
 }
 
-interface Member {
+export interface Member {
   user_id: string;
   division: string | null;
   staff_kind: string | null;
 }
 
-interface VersionPlan {
-  name: string;
-  startsOn: string;
-  endsOn: string;
-  closedAt: string | null;
-  joinCode: string | null;
-  createdBy: string;
-  members: Member[];
-  tutees: { tutee: SampleTutee; grade: Grade }[];
-  tutorIds: string[];
-  /** Saturdays */
-  sessions: string[];
-}
-
-async function addVersion(db: Database, plan: VersionPlan): Promise<void> {
-  const [version] = await select<{ id: number }>(
-    db,
-    `INSERT INTO versions (name, starts_on, ends_on, status, join_code, code_active, created_by, closed_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-    [
-      plan.name,
-      plan.startsOn,
-      plan.endsOn,
-      plan.closedAt ? 'closed' : 'open',
-      plan.joinCode,
-      plan.joinCode !== null,
-      plan.createdBy,
-      plan.closedAt,
-    ],
-  );
-  const version_id = version!.id;
-  await insert(db, 'version_members', plan.members.map((m) => ({ version_id, ...m, joined_at: plan.startsOn })));
-  await insert(db, 'enrollments', plan.tutees.map((t) => ({ version_id, tutee_id: t.tutee.id, grade: t.grade })));
-
-  // Modules, lesson paths and form choices
+/** The 2627 modules, every tier's lesson path, and the report form's choices. */
+export async function addSyllabus(db: Database, version_id: number): Promise<void> {
   await insert(
     db,
     'modules',
@@ -113,6 +80,43 @@ async function addVersion(db: Database, plan: VersionPlan): Promise<void> {
       })),
     ),
   );
+}
+
+interface VersionPlan {
+  name: string;
+  startsOn: string;
+  endsOn: string;
+  closedAt: string | null;
+  joinCode: string | null;
+  createdBy: string;
+  members: Member[];
+  tutees: { tutee: SampleTutee; grade: Grade }[];
+  tutorIds: string[];
+  /** Saturdays */
+  sessions: string[];
+}
+
+async function addVersion(db: Database, plan: VersionPlan): Promise<void> {
+  const [version] = await select<{ id: number }>(
+    db,
+    `INSERT INTO versions (name, starts_on, ends_on, status, join_code, code_active, created_by, closed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+    [
+      plan.name,
+      plan.startsOn,
+      plan.endsOn,
+      plan.closedAt ? 'closed' : 'open',
+      plan.joinCode,
+      plan.joinCode !== null,
+      plan.createdBy,
+      plan.closedAt,
+    ],
+  );
+  const version_id = version!.id;
+  await insert(db, 'version_members', plan.members.map((m) => ({ version_id, ...m, joined_at: plan.startsOn })));
+  await insert(db, 'enrollments', plan.tutees.map((t) => ({ version_id, tutee_id: t.tutee.id, grade: t.grade })));
+
+  await addSyllabus(db, version_id);
 
   // Round, sessions and groups
   const [round] = await select<{ id: number }>(

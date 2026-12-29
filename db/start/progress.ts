@@ -216,6 +216,10 @@ export function planStart(tabs: Tabs, saturdays: string[]): Plan {
     }
     const check: string[] = [];
     const first = rowOf.get(email);
+    if (first && volunteers.some((other) => other.email === email && other.name.toLowerCase() === text(v.fullname).toLowerCase())) {
+      notes.push(`Rows ${first} and ${i + 2} of Volunteers are the same person, so they count once.`);
+      return;
+    }
     if (first) {
       notes.push(`Rows ${first} and ${i + 2} of Volunteers have the same email.`);
       check.push(`Same email as row ${first} of Volunteers. Fix one of them.`);

@@ -1,10 +1,7 @@
 import { existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { planStart, type Plan } from './progress.ts';
 import { readStart, writeCheck } from './sheets.ts';
-
-const SATURDAYS = ['2026-10-17', '2026-10-24', '2026-11-07'];
-const inExports = (name: string) => fileURLToPath(new URL(`../../exports/${name}`, import.meta.url));
+import { APP_FILE, CHECK_FILE, GROUPINGS_FILE, TERM } from './term.ts';
 
 /** Counts only, never a name. */
 function summary({ tutees, volunteers, notes }: Plan): string[] {
@@ -28,12 +25,11 @@ function summary({ tutees, volunteers, notes }: Plan): string[] {
 }
 
 try {
-  const file = inExports('Start check.xlsx');
   const countsOnly = process.argv.includes('--counts');
   // It may hold corrections, so it is never replaced.
-  if (!countsOnly && existsSync(file)) throw new Error('exports/Start check.xlsx is already there. Rename or delete it to make a new one.');
-  const plan = planStart(await readStart(inExports('ERDA_TPR.xlsx'), inExports('Tutee Groupings.xlsx')), SATURDAYS);
-  if (!countsOnly) await writeCheck(file, plan, SATURDAYS);
+  if (!countsOnly && existsSync(CHECK_FILE)) throw new Error('exports/Start check.xlsx is already there. Rename or delete it to make a new one.');
+  const plan = planStart(await readStart(APP_FILE, GROUPINGS_FILE), TERM.saturdays);
+  if (!countsOnly) await writeCheck(CHECK_FILE, plan, TERM.saturdays);
   console.log(summary(plan).join('\n'));
   if (!countsOnly) console.log('\nSaved as exports/Start check.xlsx. Nothing went into a database.');
 } catch (error) {
