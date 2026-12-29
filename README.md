@@ -2,7 +2,7 @@
 
 A phone app for a Saturday tutoring program. After each session, tutors file a short progress report on every child they taught. The program's three divisions use those reports to take attendance, prepare modules and plan the next session. It replaces a process built on Google Forms, Sheets and AppSheet.
 
-**[Try the demo](https://tpr-demo.pocketbooth.workers.dev)**. Pick a role, no sign-in needed. Everyone in it is made up, and nothing you type leaves your browser.
+**[Try the demo](https://tpr-demo.cloudflrxxvii.workers.dev)**. Pick a role, no sign-in needed. Everyone in it is made up, and nothing you type leaves your browser.
 
 ![Four screens: a tutor's report, attendance, the day's overview and a module](docs/screens.png)
 
