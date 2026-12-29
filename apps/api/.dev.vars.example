@@ -8,3 +8,11 @@ DATABASE_URL=
 
 # Your own student email, used only by "npm run db:role" to test each role.
 MY_EMAIL=
+
+# For "npm run db:backup". Make up a long one and keep it in a password manager.
+# Without it, nobody can open a backup.
+BACKUP_PASSWORD=
+
+# For "npm run db:restore" only: a new, empty database, never the one above. From Neon, with
+# "Connection pooling" off.
+RESTORE_DATABASE_URL=

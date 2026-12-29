@@ -8,7 +8,9 @@
     "typecheck": "tsc -p .",
     "seed": "node --env-file=../apps/api/.dev.vars seed/run.ts seed",
     "role": "node --env-file=../apps/api/.dev.vars seed/run.ts role",
-    "day": "node --env-file=../apps/api/.dev.vars seed/run.ts day"
+    "day": "node --env-file=../apps/api/.dev.vars seed/run.ts day",
+    "backup": "node --env-file=../apps/api/.dev.vars backup/run.ts backup",
+    "restore": "node --env-file=../apps/api/.dev.vars backup/run.ts restore"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
