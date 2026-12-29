@@ -2,23 +2,29 @@ import { actorFor, can, slotOf, tuteePrivateSchema, tuteeProfileSchema, type Me,
 import { Fragment, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { get, messageOf } from './api';
+import { tuteesPath, withoutHealthNote } from './cache';
 import { groupCode, lessonName, SUBJECTS, TIERS } from './labels';
 import { MoveGroups } from './MoveGroups';
 import { Avatar, EditPhoto } from './Photo';
-import { Loading, Screen } from './Screen';
+import { Loading, SavedCopy, Screen } from './Screen';
 import { EditPrivate, StartingTierForm } from './TuteeForms';
 import { useLoad } from './useLoad';
 
 const PRESENCE = { present: 'Present', absent: 'Absent' };
 
 /** P1 */
-export function TuteeScreen({ version, tutorView }: { version: Me['versions'][number]; tutorView: boolean }) {
+export function TuteeScreen({ account, version, tutorView }: { account: string; version: Me['versions'][number]; tutorView: boolean }) {
   const { tuteeId } = useParams();
   const { back: from, added } = (useLocation().state ?? {}) as { back?: string; added?: 'new' | 'returning' };
   const [changes, setChanges] = useState(0);
   const back = from ?? `/v/${version.id}/tutees`;
   const path = `/v/${version.id}/tutees/${tuteeId}`;
-  const { data: tutee, error, retry } = useLoad(path, tuteeProfileSchema, tutorView, { refresh: changes });
+  const asTutor = version.division === null || tutorView;
+  const { data: tutee, saved, error, retry } = useLoad(tuteesPath(version.id, tutorView, tuteeId), tuteeProfileSchema, tutorView, {
+    refresh: changes,
+    offline: { account, versionId: version.id },
+    keep: asTutor ? undefined : withoutHealthNote,
+  });
   if (!tutee) {
     return (
       <Screen title="Tutee" back={back}>
@@ -29,7 +35,7 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
 
   const actor = actorFor(version, tutorView);
   const { attendance } = tutee;
-  const manages = actor !== null && can(actor, 'managePeople');
+  const manages = !saved && actor !== null && can(actor, 'managePeople'); // changes need internet
   const reload = () => setChanges((n) => n + 1);
   return (
     <Screen
@@ -37,6 +43,7 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
       sub={`Grade ${tutee.grade}${tutee.age === null ? '' : `, age ${tutee.age}`}`}
       back={back}
     >
+      {saved && <SavedCopy />}
       {added && (
         <p role="status" className="saved">
           {added === 'returning' ? 'Welcome back. Their earlier profile was used.' : 'Added.'} Set their tiers and groups next.
@@ -58,7 +65,7 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
       {tutee.subjects.map((s) => (
         <Fragment key={s.subject}>
           <Progress progress={s} />
-          {s.tier === null && actor && can(actor, 'recordTiersAndGroups') && <StartingTierForm subject={s.subject} path={path} onChange={reload} />}
+          {s.tier === null && !saved && actor && can(actor, 'recordTiersAndGroups') && <StartingTierForm subject={s.subject} path={path} onChange={reload} />}
         </Fragment>
       ))}
       {tutee.healthNote && (
@@ -84,10 +91,13 @@ export function TuteeScreen({ version, tutorView }: { version: Me['versions'][nu
           Edit details
         </Link>
       )}
-      {tutee.groupSizes && <MoveGroups key={`groups ${tutee.id}`} tutee={tutee} path={path} onChange={reload} />}
-      {actor && can(actor, 'seePrivateDetails') && (
-        <PrivateDetails key={tutee.id} path={`${path}/private`} withAddress={can(actor, 'seeAddress')} canEdit={manages} />
-      )}
+      {tutee.groupSizes && !saved && <MoveGroups key={`groups ${tutee.id}`} tutee={tutee} path={path} onChange={reload} />}
+      {actor && can(actor, 'seePrivateDetails') &&
+        (saved ? (
+          <p className="mute">Parent contact and other private details need internet.</p>
+        ) : (
+          <PrivateDetails key={tutee.id} path={`${path}/private`} withAddress={can(actor, 'seeAddress')} canEdit={manages} />
+        ))}
       {tutee.reports && (
         <section>
           <h2>Reports</h2>

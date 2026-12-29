@@ -3,7 +3,7 @@ import type { Bootstrap, ReportForm } from '@tpr/shared';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ApiError } from '../src/api';
-import { keepOnly, load, prepareSession, recall, remember, sessionPath, updateSavedForm, type Answer, type CacheKey } from '../src/cache';
+import { keepOnly, load, membersPath, preparePeople, prepareSession, recall, remember, sessionPath, tuteesPath, updateSavedForm, withoutHealthNote, type Answer, type CacheKey } from '../src/cache';
 import { formPath, Store, type ReportEntry } from '../src/store';
 
 const ME = 'sample.tutor@student.ateneo.edu';
@@ -109,4 +109,74 @@ it("deletes copies from other accounts and versions, but never unsent work", asy
   await keepOnly(ME, [1], db);
   expect((await db.cache.toArray()).map((row) => row.data)).toEqual([1]);
   expect(await db.outbox.count()).toBe(1);
+});
+
+const person = (id: string) => ({ id, firstName: 'Sample', lastName: 'Tutee', grade: 5, hasPhoto: false });
+const page = (id: string) => ({
+  ...person(id), age: 10, birthDate: '2016-01-02', healthNote: 'Made-up note.', assignmentsAllowed: true, attendance: null, subjects: [],
+});
+const member = { id: 'm', name: 'Sample Tutor', email: ME, division: null, staffKind: null, joined: true };
+const ERDA = { views: [{ tutorView: false, isStaff: true }, { tutorView: true, isStaff: false }], seesMembers: true };
+const TUTOR = { views: [{ tutorView: false, isStaff: false }], seesMembers: false };
+const go = (who = ERDA) => preparePeople(place, who, new AbortController().signal, db);
+
+/** Staff see tutees a, b and c, and teach only a. */
+function people(staff = ['a', 'b', 'c'], status = 200) {
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', async (address: string) => {
+    asked.push(address.replace('/api', ''));
+    if (status !== 200) return new Response('{"error":"Not found."}', { status });
+    const url = new URL(address, 'http://x');
+    if (url.pathname.endsWith('/members')) {
+      return Response.json({ requests: [{ id: 'r', name: 'x', email: 'x', askedRole: 'tutor' }], members: [member] });
+    }
+    const id = /tutees\/(.+)$/.exec(url.pathname)?.[1];
+    if (id) return Response.json(page(id));
+    const ids = url.searchParams.has('view') ? ['a'] : staff;
+    return Response.json({ session: 7, tutees: ids.map((i) => ({ ...person(i), subjects: ['math'] })) });
+  });
+  return asked;
+}
+
+it('saves the people someone can see, apart for each view, without health notes on staff copies', async () => {
+  people();
+  await go();
+  expect(await paths()).toEqual(
+    [membersPath(1), tuteesPath(1, false), tuteesPath(1, true), tuteesPath(1, true, 'a'), ...['a', 'b', 'c'].map((id) => tuteesPath(1, false, id))].sort(),
+  );
+  const saved = async (path: string) => (await recall({ ...place, path }, any, db)) as Record<string, unknown>;
+  expect((await saved(tuteesPath(1, false, 'a'))).healthNote).toMatch(/^There is one\./);
+  expect(await saved(tuteesPath(1, false, 'a'))).not.toHaveProperty('birthDate');
+  expect((await saved(tuteesPath(1, true, 'a'))).healthNote).toBe('Made-up note.');
+  expect(await saved(membersPath(1))).toEqual({ requests: [], members: [member] });
+  expect(withoutHealthNote({ ...page('a'), healthNote: null }).healthNote).toBeNull();
+});
+
+it('skips pages it saved lately, and drops tutees who are gone', async () => {
+  people();
+  await go();
+  const asked = people(['a', 'b', 'd']);
+  await go();
+  expect(asked).toEqual([membersPath(1), tuteesPath(1, false), tuteesPath(1, false, 'd'), tuteesPath(1, true)]);
+  expect(await paths()).not.toContain(tuteesPath(1, false, 'c'));
+  expect(await paths()).toContain(tuteesPath(1, true, 'a'));
+});
+
+it('keeps the copies without internet, and drops them when access ends', async () => {
+  people();
+  await go();
+  const before = await paths();
+  noInternet();
+  await go();
+  expect(await paths()).toEqual(before);
+  people([], 403);
+  await go(TUTOR);
+  expect(await paths()).toEqual([tuteesPath(1, true), tuteesPath(1, true, 'a')].sort());
+});
+
+it('can keep less than it shows', async () => {
+  answer(200, { n: 1, secret: 2 });
+  await load(key, any, false, (a) => shown.push(a), db, () => ({ n: 1 }));
+  expect(shown).toEqual([{ data: { n: 1, secret: 2 }, saved: false }]);
+  expect(await recall(key, any, db)).toEqual({ n: 1 });
 });

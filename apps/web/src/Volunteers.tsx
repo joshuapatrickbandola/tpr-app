@@ -1,9 +1,10 @@
-import { can, canSetRole, contactSchema, memberListSchema, memberProfileSchema, type Actor, type MemberList, type MemberProfile, type MemberRole } from '@tpr/shared';
-import { useState, type FormEvent } from 'react';
+import { can, canSetRole, contactSchema, memberListSchema, memberProfileSchema, type Actor, type Member, type MemberList, type MemberProfile, type MemberRole } from '@tpr/shared';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { messageOf, send } from './api';
+import { connection, messageOf, send } from './api';
+import { membersPath, onlyMembers, recall } from './cache';
 import { SUBJECTS } from './labels';
-import { Loading, Screen, Seg } from './Screen';
+import { Loading, SavedCopy, Screen, Seg } from './Screen';
 import { useLoad } from './useLoad';
 
 const ROLES: { key: string; label: string; role: MemberRole }[] = [
@@ -49,11 +50,15 @@ function RoleSelect({ label, actor, value, onChange }: { label: string; actor: A
 }
 
 /** S4, the volunteers half */
-export function Volunteers({ versionId, actor }: { versionId: number; actor: Actor }) {
+export function Volunteers({ account, versionId, actor }: { account: string; versionId: number; actor: Actor }) {
   const [changes, setChanges] = useState(0);
   const [find, setFind] = useState('');
   const [done, setDone] = useState('');
-  const { data, error, retry } = useLoad(`/v/${versionId}/members`, memberListSchema, false, { refresh: changes });
+  const { data, saved, error, retry } = useLoad(membersPath(versionId), memberListSchema, false, {
+    refresh: changes,
+    offline: { account, versionId },
+    keep: onlyMembers,
+  });
   const typed = find.trim().toLowerCase();
   const found = data?.members.filter((m) => m.name.toLowerCase().includes(typed) || m.email.includes(typed)) ?? [];
   return (
@@ -85,9 +90,13 @@ export function Volunteers({ versionId, actor }: { versionId: number; actor: Act
               </ul>
             </section>
           )}
-          <Link to="new" className="button">
-            Add someone
-          </Link>
+          {saved ? (
+            <SavedCopy />
+          ) : (
+            <Link to="new" className="button">
+              Add someone
+            </Link>
+          )}
           <label>
             Search by name or email
             <input type="search" autoComplete="off" value={find} onChange={(e) => setFind(e.target.value)} />
@@ -212,6 +221,31 @@ export function Volunteer({ versionId, actor, account }: { versionId: number; ac
   const path = `/v/${versionId}/members/${memberId}`;
   const { data, error, retry } = useLoad(path, memberProfileSchema, false, { refresh: changes });
   const back = `/v/${versionId}/tutees/volunteers`;
+  const [known, setKnown] = useState<Member>(); // from the saved list, which has no contact details
+  useEffect(() => {
+    let current = true;
+    setKnown(undefined);
+    if (error && connection.isOffline()) {
+      void recall({ account, versionId, path: membersPath(versionId) }, memberListSchema).then(
+        (list) => current && setKnown(list?.members.find((m) => m.id === memberId)),
+      );
+    }
+    return () => {
+      current = false;
+    };
+  }, [error, account, versionId, memberId]);
+  if (!data && known) {
+    return (
+      <Screen title={known.name} sub={labelOf(known)} back={back}>
+        <SavedCopy />
+        <Basics member={known} />
+        <p className="mute">Contact details and assigned tutees need internet.</p>
+        <button type="button" onClick={retry}>
+          Try again
+        </button>
+      </Screen>
+    );
+  }
   if (!data) {
     return (
       <Screen title="Volunteer" back={back}>
@@ -221,16 +255,7 @@ export function Volunteer({ versionId, actor, account }: { versionId: number; ac
   }
   return (
     <Screen title={data.name} sub={labelOf(data)} back={back}>
-      <dl>
-        <div>
-          <dt>Email</dt>
-          <dd>{data.email}</dd>
-        </div>
-        <div>
-          <dt>Joined</dt>
-          <dd>{data.joined ? 'Yes' : 'Not yet'}</dd>
-        </div>
-      </dl>
+      <Basics member={data} />
       <ContactDetails key={data.id} contact={data.contact} path={path} canEdit={can(actor, 'editContacts')} onChange={() => setChanges((n) => n + 1)} />
       {data.session !== null && (
         <section>
@@ -257,6 +282,21 @@ export function Volunteer({ versionId, actor, account }: { versionId: number; ac
         <p className="mute">Only an ERDA deputy can change or remove an ERDA deputy.</p>
       )}
     </Screen>
+  );
+}
+
+function Basics({ member }: { member: Member }) {
+  return (
+    <dl>
+      <div>
+        <dt>Email</dt>
+        <dd>{member.email}</dd>
+      </div>
+      <div>
+        <dt>Joined</dt>
+        <dd>{member.joined ? 'Yes' : 'Not yet'}</dd>
+      </div>
+    </dl>
   );
 }
 

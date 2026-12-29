@@ -11,18 +11,20 @@ interface Loaded<T> {
   error?: string;
 }
 
-interface Options {
+interface Options<T> {
   /** A change loads it again while the old data stays on screen. */
   refresh?: number;
   /** Whose saved copy to use without internet. Leave out for things that need internet. */
   offline?: { account: string; versionId: number };
+  /** What of the answer may stay on this device. It must be the same function each time. */
+  keep?: ((data: T) => T) | undefined;
   /** Keeps the first answer, so a form never changes while someone fills it in. */
   keepFirst?: boolean;
 }
 
 /** Loads data for a screen, and drops answers that arrive after the person moved on. */
-export function useLoad<T>(path: string, schema: ZodType<T>, tutorView: boolean, options: Options = {}) {
-  const { refresh = 0, offline, keepFirst = false } = options;
+export function useLoad<T>(path: string, schema: ZodType<T>, tutorView: boolean, options: Options<T> = {}) {
+  const { refresh = 0, offline, keep, keepFirst = false } = options;
   const account = offline?.account;
   const versionId = offline?.versionId ?? 0;
   const [attempt, setAttempt] = useState(0);
@@ -43,12 +45,12 @@ export function useLoad<T>(path: string, schema: ZodType<T>, tutorView: boolean,
     if (account === undefined) {
       get(path, schema, tutorView).then((data) => show({ data, saved: false }), (error: unknown) => show({ error }));
     } else {
-      void load({ account, versionId, path }, schema, tutorView, show);
+      void load({ account, versionId, path }, schema, tutorView, show, undefined, keep);
     }
     return () => {
       current = false;
     };
-  }, [key, path, schema, tutorView, refresh, returns, account, versionId, keepFirst]);
+  }, [key, path, schema, tutorView, refresh, returns, account, versionId, keep, keepFirst]);
 
   const now = loaded?.key === key ? loaded : undefined;
   const isOld = now?.saved === true && !keepFirst;

@@ -47,6 +47,15 @@ export function Loading({ error, onRetry }: { error: string | undefined; onRetry
   );
 }
 
+/** Shown over a copy kept on this device. */
+export function SavedCopy() {
+  return (
+    <p role="status" className="mute">
+      This is the copy saved on this device. Connect to the internet to see or make changes.
+    </p>
+  );
+}
+
 /** A large number under the title. */
 export function Count({ n, label, tone }: { n: number; label: string; tone: 'red' | 'yellow' }) {
   return (

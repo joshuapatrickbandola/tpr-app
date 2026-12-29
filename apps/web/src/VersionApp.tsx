@@ -1,9 +1,10 @@
 import { actorFor, can, type Me } from '@tpr/shared';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useNavigate, useParams } from 'react-router';
 import { Assessments, AssessmentScreen } from './Assessments';
 import { Assignments } from './Assignments';
 import { Attendance } from './Attendance';
+import { preparePeople } from './cache';
 import { Comments, MyComments, NewComment } from './Comments';
 import { Groups } from './Groups';
 import { Modules, ModuleScreen } from './Modules';
@@ -77,6 +78,23 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
   const tabs = asTutor ? TUTOR_TABS : isErda ? ERDA_TABS : runsSession ? STAFF_TABS : version.division === 'DLR' ? DLR_TABS : [];
   const fromMore = isErda ? `/v/${version.id}/more` : undefined;
 
+  // Saves people for opening with no internet. It waits a moment, so the first screen loads first.
+  useEffect(() => {
+    if (version.readOnly) return undefined;
+    const staff = version.division === null ? null : actorFor(version, false);
+    const views = [
+      ...(staff === null || can(staff, 'takeAttendance') ? [{ tutorView: false, isStaff: staff !== null }] : []),
+      ...(staff === null ? [] : [{ tutorView: true, isStaff: false }]),
+    ];
+    const stop = new AbortController();
+    const seesMembers = staff !== null && can(staff, 'approvePeople');
+    const timer = setTimeout(() => void preparePeople({ account, versionId: version.id }, { views, seesMembers }, stop.signal), 2000);
+    return () => {
+      clearTimeout(timer);
+      stop.abort();
+    };
+  }, [account, version]);
+
   function switchTo(tutor: boolean) {
     localStorage.setItem(storageKey, tutor ? 'yes' : 'no');
     setTutorView(tutor);
@@ -139,13 +157,13 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {isErda && <Route path="held-reports" element={<HeldReports versionId={version.id} />} />}
         {isErda && <Route path="held-reports/:heldId" element={<HeldReportScreen versionId={version.id} />} />}
         {isErda && <Route path="groups" element={<Groups account={account} versionId={version.id} />} />}
-        <Route path="tutees" element={<Tutees versionId={version.id} asTutor={asTutor} tutorView={tutorView} withVolunteers={managesPeople} />} />
-        {managesPeople && <Route path="tutees/volunteers" element={<Volunteers versionId={version.id} actor={actor} />} />}
+        <Route path="tutees" element={<Tutees account={account} versionId={version.id} asTutor={asTutor} tutorView={tutorView} withVolunteers={managesPeople} />} />
+        {managesPeople && <Route path="tutees/volunteers" element={<Volunteers account={account} versionId={version.id} actor={actor} />} />}
         {managesPeople && <Route path="tutees/volunteers/new" element={<AddVolunteer versionId={version.id} actor={actor} />} />}
         {managesPeople && <Route path="tutees/volunteers/:memberId" element={<Volunteer versionId={version.id} actor={actor} account={account} />} />}
         {managesPeople && <Route path="tutees/new" element={<AddTutee versionId={version.id} />} />}
         {managesPeople && <Route path="tutees/:tuteeId/edit" element={<EditTutee versionId={version.id} />} />}
-        <Route path="tutees/:tuteeId" element={<TuteeScreen version={version} tutorView={tutorView} />} />
+        <Route path="tutees/:tuteeId" element={<TuteeScreen account={account} version={version} tutorView={tutorView} />} />
         <Route
           path="tutees/:tuteeId/reports/:sessionId/:subject"
           element={<TuteeReportScreen versionId={version.id} tutorView={tutorView} />}

@@ -1,4 +1,4 @@
-import { bootstrapSchema, reportStatus, type Board, type Bootstrap, type MyModules, type ReportForm, type SessionTimes } from '@tpr/shared';
+import { bootstrapSchema, memberListSchema, reportStatus, tuteeListSchema, tuteeProfileSchema, type Board, type Bootstrap, type MemberList, type MyModules, type ReportForm, type SessionTimes, type TuteeProfile } from '@tpr/shared';
 import type { ZodType } from 'zod';
 import { ApiError, get } from './api';
 import { formPath, store, type CachedAnswer, type FeedbackEntry, type MarkEntry, type ReportEntry, type Store } from './store';
@@ -40,6 +40,8 @@ export async function load<T>(
   tutorView: boolean,
   show: (answer: Answer<T>) => void,
   db = store,
+  /** What of the answer may stay on this device. */
+  keep: (data: T) => T = (data) => data,
 ): Promise<void> {
   let finished = false;
   let shown = false;
@@ -53,7 +55,7 @@ export async function load<T>(
   try {
     const data = await get(key.path, schema, tutorView);
     finished = true;
-    await remember(key, data, db);
+    await remember(key, keep(data), db);
     show({ data, saved: false });
   } catch (error) {
     const status = error instanceof ApiError ? error.status : undefined;
@@ -170,6 +172,79 @@ export async function updateSavedModules({ account, versionId, feedback }: Feedb
   const { unclear, improve, worked } = feedback;
   const modules = list.modules.map((m) => (m.id === feedback.moduleId ? { ...m, feedback: { unclear, improve, worked, version } } : m));
   await db.cache.put({ ...row, data: { ...list, modules } });
+}
+
+/** Staff who also tutor get different tutees in each view, so each view has its own copy. */
+export function tuteesPath(versionId: number, tutorView: boolean, tuteeId = ''): string {
+  return `/v/${versionId}/tutees${tuteeId && `/${tuteeId}`}${tutorView ? '?view=tutor' : ''}`;
+}
+
+export function membersPath(versionId: number): string {
+  return `/v/${versionId}/members`;
+}
+
+/** Staff can open every tutee, so their phones only keep that there is a health note, not what it says. */
+export function withoutHealthNote({ birthDate: _birthDate, ...profile }: TuteeProfile): TuteeProfile {
+  return { ...profile, healthNote: profile.healthNote && 'There is one. Connect to the internet to read it.' };
+}
+
+/** Requests to join need internet to answer. */
+export function onlyMembers({ members }: MemberList): MemberList {
+  return { requests: [], members };
+}
+
+const FRESH = 12 * 60 * 60 * 1000;
+
+/**
+ * Saves the people this person can see, so they open with no internet. Pages saved in the last 12 hours are skipped.
+ * Contact details, parents and addresses are never saved.
+ */
+export async function preparePeople(
+  place: { account: string; versionId: number },
+  /** `views` are the tutee lists they have, by whether it is their tutor view. */
+  who: { views: { tutorView: boolean; isStaff: boolean }[]; seesMembers: boolean },
+  signal: AbortSignal,
+  db = store,
+): Promise<void> {
+  const { account, versionId } = place;
+  const isRefused = (error: unknown) => error instanceof ApiError && error.status !== undefined && error.status < 500;
+  const drop = (test: (path: string) => boolean) =>
+    quietly(db.cache.filter((row) => row.account === account && row.versionId === versionId && test(row.path)).delete());
+
+  if (who.seesMembers) {
+    const path = membersPath(versionId);
+    await get(path, memberListSchema).then((list) => remember({ ...place, path }, onlyMembers(list), db), () => undefined);
+  } else {
+    await drop((path) => path === membersPath(versionId)); // they were ERDA before
+  }
+
+  for (const { tutorView, isStaff } of who.views) {
+    if (signal.aborted) return;
+    const listPath = tuteesPath(versionId, tutorView);
+    let ids: string[] = [];
+    try {
+      const list = await get(listPath, tuteeListSchema, tutorView);
+      await remember({ ...place, path: listPath }, list, db);
+      ids = list.tutees.map((t) => t.id);
+    } catch (error) {
+      if (!isRefused(error)) return; // no internet, so the copies stay
+      await drop((path) => path === listPath);
+    }
+    const pages = ids.map((id) => tuteesPath(versionId, tutorView, id));
+    // Tutees given to someone else, or who left
+    await drop((path) => path.startsWith(`/v/${versionId}/tutees/`) && path.endsWith('?view=tutor') === tutorView && !pages.includes(path));
+    for (const path of pages) {
+      if (signal.aborted) return;
+      const row = await db.cache.get(keyOf({ ...place, path })).catch(() => undefined);
+      if (row && row.savedAt > Date.now() - FRESH) continue;
+      try {
+        const profile = await get(path, tuteeProfileSchema, tutorView);
+        await remember({ ...place, path }, isStaff ? withoutHealthNote(profile) : profile, db);
+      } catch (error) {
+        if (!isRefused(error)) return; // the next opening tries again
+      }
+    }
+  }
 }
 
 export function timesOf(session: { heldOn: string; dueAt: string; extendedUntil: string }): SessionTimes {

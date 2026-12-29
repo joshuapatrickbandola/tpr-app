@@ -1,13 +1,15 @@
 import { tuteeListSchema, type TuteeList } from '@tpr/shared';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { tuteesPath } from './cache';
 import { SUBJECTS } from './labels';
 import { Avatar } from './Photo';
-import { Loading, Screen } from './Screen';
+import { Loading, SavedCopy, Screen } from './Screen';
 import { useLoad } from './useLoad';
 import { PeopleTabs } from './Volunteers';
 
 interface Props {
+  account: string;
   versionId: number;
   asTutor: boolean;
   tutorView: boolean;
@@ -16,8 +18,8 @@ interface Props {
 }
 
 /** T3, and S4 for staff outside their tutor view, who get every tutee their division may see. */
-export function Tutees({ versionId, asTutor, tutorView, withVolunteers }: Props) {
-  const { data, error, retry } = useLoad(`/v/${versionId}/tutees`, tuteeListSchema, tutorView);
+export function Tutees({ account, versionId, asTutor, tutorView, withVolunteers }: Props) {
+  const { data, saved, error, retry } = useLoad(tuteesPath(versionId, tutorView), tuteeListSchema, tutorView, { offline: { account, versionId } });
   const [find, setFind] = useState('');
   const title = asTutor ? 'My tutees' : withVolunteers ? 'People' : 'Tutees';
   const tabs = withVolunteers && <PeopleTabs versionId={versionId} value="tutees" />;
@@ -52,6 +54,7 @@ export function Tutees({ versionId, asTutor, tutorView, withVolunteers }: Props)
   if (asTutor) {
     return (
       <Screen title={title} sub={session !== null && `Session ${session}`}>
+        {saved && <SavedCopy />}
         {tutees.length === 0 ? <p>No tutees assigned yet.</p> : rows(tutees)}
         <p className="mute">You see only the tutees and subjects assigned to you this session.</p>
       </Screen>
@@ -63,7 +66,8 @@ export function Tutees({ versionId, asTutor, tutorView, withVolunteers }: Props)
   return (
     <Screen title={title} sub={`${tutees.length} tutees`}>
       {tabs}
-      {withVolunteers && (
+      {saved && <SavedCopy />}
+      {withVolunteers && !saved && (
         <Link to="new" className="button">
           Add a tutee
         </Link>
