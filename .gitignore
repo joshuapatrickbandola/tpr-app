@@ -12,7 +12,10 @@ tpr-prototype.html
 .env.*
 .dev.vars
 .dev.vars.*
+.live.vars
+.live.vars.*
 !.env.example
+!.live.vars.example
 !.dev.vars.example
 .claude/settings.local.json
 

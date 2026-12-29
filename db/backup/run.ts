@@ -13,9 +13,15 @@ const MIGRATIONS = fileURLToPath(new URL('../migrations/', import.meta.url));
 const EXPORTS = fileURLToPath(new URL('../../exports/', import.meta.url));
 const CONFIG = fileURLToPath(new URL('../../apps/api/wrangler.jsonc', import.meta.url));
 
+// The real copy has its own settings, bucket and backups, so the two can't mix.
+const args = process.argv.slice(2);
+const isLive = args.includes('--live');
+const VARS = isLive ? '.live.vars' : '.dev.vars';
+const START = isLive ? 'live-' : 'tpr-';
+
 function setting(name: string): string {
   const value = process.env[name];
-  if (!value) throw new Error(`Set ${name} in apps/api/.dev.vars first.`);
+  if (!value) throw new Error(`Set ${name} in apps/api/${VARS} first.`);
   return value;
 }
 
@@ -29,9 +35,9 @@ async function connected<T>(url: string, work: (db: pg.Client) => Promise<T>): P
   }
 }
 
-/** Uses the bucket that "npm run dev" uses, through the Cloudflare account signed in to wrangler. */
+/** Uses this copy's bucket, through the Cloudflare account signed in to wrangler. */
 async function withBucket<T>(work: (bucket: Bucket) => Promise<T>): Promise<T> {
-  const { env, dispose } = await getPlatformProxy<{ FILES: Bucket }>({ configPath: CONFIG, envFiles: [], persist: false });
+  const { env, dispose } = await getPlatformProxy<{ FILES: Bucket }>({ configPath: CONFIG, envFiles: [], persist: false, ...(isLive && { environment: 'live' }) });
   try {
     return await work(env.FILES);
   } finally {
@@ -41,9 +47,9 @@ async function withBucket<T>(work: (bucket: Bucket) => Promise<T>): Promise<T> {
 
 /** The chosen backup folder, or the newest. One that stopped halfway has no database file, so it doesn't count. */
 function findBackup(chosen: string | undefined): string {
-  const folders = existsSync(EXPORTS) ? readdirSync(EXPORTS).filter((name) => existsSync(join(EXPORTS, name, DATABASE_FILE))) : [];
+  const folders = existsSync(EXPORTS) ? readdirSync(EXPORTS).filter((name) => name.startsWith(START) && existsSync(join(EXPORTS, name, DATABASE_FILE))) : [];
   const name = chosen ? folders.find((f) => f === basename(chosen)) : folders.sort().at(-1);
-  if (!name) throw new Error(chosen ? `There is no backup called ${basename(chosen)} in the exports folder.` : 'There is no backup in the exports folder.');
+  if (!name) throw new Error(chosen ? `There is no backup of this copy called ${basename(chosen)} in the exports folder.` : 'There is no backup of this copy in the exports folder.');
   return join(EXPORTS, name);
 }
 
@@ -79,7 +85,7 @@ async function backUp(): Promise<void> {
   await tryOut(unpack(file, password));
   // Like tpr-2026-12-29-140500, so the names sort by time.
   const time = new Date(backup.takenAt).toLocaleString('sv-SE', { timeZone: 'Asia/Manila' }).replaceAll(':', '').replace(' ', '-');
-  const folder = join(EXPORTS, `tpr-${time}`);
+  const folder = join(EXPORTS, `${START}${time}`);
   mkdirSync(EXPORTS, { recursive: true });
   mkdirSync(folder); // fails if it exists, so it never goes over another backup
   const keys = filesIn(backup);
@@ -122,7 +128,7 @@ async function restoreFiles(chosen: string | undefined): Promise<void> {
   if (notInBackup.length > 0) console.log(`Lost, and not in this backup: ${notInBackup.length}\n  ${notInBackup.join('\n  ')}`);
 }
 
-const [command, choice] = process.argv.slice(2);
+const [command, choice] = args.filter((arg) => arg !== '--live');
 try {
   if (command === 'backup') await backUp();
   else if (command === 'restore') await restore(choice);

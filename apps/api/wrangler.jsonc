@@ -20,6 +20,21 @@
         "not_found_handling": "single-page-application",
         "run_worker_first": ["/api/*"]
       }
+    },
+    // The real copy, with real people: "npm run deploy:live". It has its own database and bucket.
+    // Its secrets are set the same way, with "--env live".
+    "live": {
+      "name": "tpr",
+      "workers_dev": true,
+      "preview_urls": false,
+      "vars": { "ALLOWED_EMAIL_DOMAIN": "student.ateneo.edu" },
+      // "remote" is for the backup command, which runs on a laptop.
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "tpr-live-files", "remote": true }],
+      "assets": {
+        "directory": "../web/dist",
+        "not_found_handling": "single-page-application",
+        "run_worker_first": ["/api/*"]
+      }
     }
   }
 }

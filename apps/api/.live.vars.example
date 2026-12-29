@@ -1,0 +1,12 @@
+# Settings for the real copy, with real people. Copy this file to .live.vars and fill that in.
+# Never put these in .dev.vars, and never put the test database here.
+
+# From the tpr-live project in Neon: Connect, with "Connection pooling" off.
+DATABASE_URL=
+
+# For "npm run live:backup". Use a different one from the test copy, and keep it in a password manager.
+# Without it, nobody can open a backup.
+BACKUP_PASSWORD=
+
+# For "npm run live:restore" only: a new, empty database, never the one above.
+RESTORE_DATABASE_URL=

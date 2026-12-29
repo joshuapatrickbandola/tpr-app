@@ -11,7 +11,12 @@
     "day": "node --env-file=../apps/api/.dev.vars seed/run.ts day",
     "backup": "node --env-file=../apps/api/.dev.vars backup/run.ts backup",
     "restore": "node --env-file=../apps/api/.dev.vars backup/run.ts restore",
-    "restore-files": "node --env-file=../apps/api/.dev.vars backup/run.ts restore-files"
+    "restore-files": "node --env-file=../apps/api/.dev.vars backup/run.ts restore-files",
+    "live:migrate": "node --env-file=../apps/api/.live.vars live/run.ts database && node --env-file=../apps/api/.live.vars ../node_modules/node-pg-migrate/bin/node-pg-migrate.js up -m migrations",
+    "live:check": "node --env-file=../apps/api/.live.vars live/run.ts all",
+    "live:backup": "node --env-file=../apps/api/.live.vars backup/run.ts --live backup",
+    "live:restore": "node --env-file=../apps/api/.live.vars backup/run.ts --live restore",
+    "live:restore-files": "node --env-file=../apps/api/.live.vars backup/run.ts --live restore-files"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",

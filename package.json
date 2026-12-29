@@ -16,6 +16,7 @@
     "demo": "npm run build -w @tpr/demo && npm run preview -w @tpr/demo",
     "deploy:demo": "npm run build -w @tpr/demo && npm run deploy -w @tpr/demo",
     "deploy:test": "npm run build && npm run deploy:test -w @tpr/api",
+    "deploy:live": "npm run live:check && npm run build && npm run deploy:live -w @tpr/api",
     "test": "npm test --workspaces --if-present",
     "speed": "npm run speed -w @tpr/api",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -26,7 +27,12 @@
     "db:day": "npm run day -w @tpr/db --",
     "db:backup": "npm run backup -w @tpr/db",
     "db:restore": "npm run restore -w @tpr/db --",
-    "db:restore-files": "npm run restore-files -w @tpr/db --"
+    "db:restore-files": "npm run restore-files -w @tpr/db --",
+    "live:migrate": "npm run live:migrate -w @tpr/db",
+    "live:check": "npm run live:check -w @tpr/db",
+    "live:backup": "npm run live:backup -w @tpr/db",
+    "live:restore": "npm run live:restore -w @tpr/db --",
+    "live:restore-files": "npm run live:restore-files -w @tpr/db --"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",
