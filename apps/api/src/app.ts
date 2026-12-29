@@ -48,6 +48,7 @@ import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
 import { createVersion, previewCopy } from './copyVersion';
+import { closeVersion, getClosing } from './closing';
 import { deleteDraft, openDraft } from './drafts';
 import { addMember, decideRequest, getMember, listMembers, saveContact, setRole, type MemberProblem } from './members';
 import { addTutee, editPrivateDetails, editTutee, leaveVersion, setStartingTier, type TuteeProblem } from './manageTutees';
@@ -93,6 +94,11 @@ const DRAFT_ERRORS = {
   not_draft: 'This version is no longer a draft. Go back and open it again.',
   no_deputy: "This version's ERDA deputy hasn't signed in to the app yet. Ask them to sign in once, then open it. Check their email under Set up people too.",
   has_records: "Someone has already written reports or comments in this draft, so it can't be deleted.",
+};
+
+const CLOSE_ERRORS = {
+  not_open: "This version isn't open. Go back and open it again.",
+  last_open: 'Open the next version first. Another open version needs an ERDA deputy who has joined.',
 };
 
 const MEMBER_ERRORS: Record<MemberProblem, { status: 404 | 409; error: string }> = {
@@ -429,6 +435,18 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
     if (!can(access.actor, 'manageVersions')) return c.json(NOT_FOUND, 404);
     const result = await openDraft(db, access);
     return result === 'opened' ? c.body(null, 204) : c.json({ error: DRAFT_ERRORS[result] }, 409);
+  });
+
+  version.get('/closing', async (c) => {
+    const { db, access } = c.var;
+    return can(access.actor, 'manageVersions') ? c.json(await getClosing(db, access)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.post('/close', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'manageVersions')) return c.json(NOT_FOUND, 404);
+    const result = await closeVersion(db, access);
+    return result === 'closed' ? c.body(null, 204) : c.json({ error: CLOSE_ERRORS[result] }, 409);
   });
 
   version.delete('/draft', async (c) => {

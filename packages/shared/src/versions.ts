@@ -149,3 +149,20 @@ export const createVersionSchema = z
 export type CreateVersion = z.infer<typeof createVersionSchema>;
 
 export const createdVersionSchema = z.object({ id: z.number() });
+
+/** What to look at before closing a version. */
+export const closingSchema = z.object({
+  /** Reports that are due and not in, newest session first. */
+  missing: z.array(
+    z.object({ session: z.number(), tutorName: z.string(), firstName: z.string(), lastName: z.string(), subject: z.enum(['math', 'english']) }),
+  ),
+  /** Reports for reassigned tutees that ERDA hasn't decided on. */
+  held: z.number(),
+  /** Sessions still to come. */
+  upcoming: z.number(),
+  /** Another open version has an ERDA deputy who has joined. Without one, this can't close. */
+  hasOther: z.boolean(),
+  /** The person looking can still read this version once it closes. */
+  canRead: z.boolean(),
+});
+export type Closing = z.infer<typeof closingSchema>;

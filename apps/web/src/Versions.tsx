@@ -97,6 +97,11 @@ export function VersionPage({ versionId, canManageCode, canManage }: { versionId
           <Check label="Groups" done={tutees > 0 && needGroups === 0} about={needGroups > 0 ? `${needGroups} without one in both subjects` : 'Needed before the first session'} />
         </ul>
       </section>
+      {status === 'open' && canManage && (
+        <Link to={`${base}/version/close`} className="button alt">
+          Close this version
+        </Link>
+      )}
     </Screen>
   );
 }

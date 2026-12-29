@@ -336,6 +336,8 @@ a.button {
   font-weight: 600;
   text-decoration: none;
 }
+a.button.alt { border: 0.75px solid var(--black-1); background: none; color: var(--black-1); }
+summary { min-height: 44px; padding: 12px 0; font-weight: 600; cursor: pointer; }
 dd a { display: inline-grid; align-items: center; min-height: 44px; margin: -13px 0; }
 
 .join-code { display: grid; justify-items: center; gap: 4px; text-align: center; }
