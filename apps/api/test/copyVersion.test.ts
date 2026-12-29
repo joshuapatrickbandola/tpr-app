@@ -40,7 +40,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   body = {
-    copyFrom: open, name: `Sample Term ${number++}`, startsOn: '2027-02-06', endsOn: '2027-05-29',
+    copyFrom: open, empty: false, name: `Sample Term ${number++}`, startsOn: '2027-02-06', endsOn: '2027-05-29',
     deputies: { ERDA: NEXT, DEE: '', DLR: '' }, replaceModules: [], people: [], leaveOutTutors: [], tutees: [], leaveOutTutees: [], newSchoolYear: false, keepTiers: true,
   };
 });
@@ -249,4 +249,40 @@ it('puts a new module in the place of an old one, in every tier, and leaves the 
   expect(await places(id, 'Sample Ratios')).toEqual(await places(open, math(7).title));
   expect(await places(id, 'Sample Ratios')).toHaveLength(4); // Basic and Intermediate, two grades
   expect(await count(`path_lessons WHERE version_id = ${id}`)).toBe(await count(`path_lessons WHERE version_id = ${open}`));
+});
+
+it('starts an empty version with new modules, the usual tiers and form, and nobody but the people typed in', async () => {
+  const before = await picture(open);
+  const { modules } = copyPreviewSchema.parse(await (await api.get(`/v/${open}/copy-preview`, who.deputy)).json());
+  const replaceModules = modules.map((m) => ({ id: m.id, title: `New ${m.subject} ${m.number}` }));
+  const versions = await count('versions');
+  expect((await send({ empty: true, replaceModules: replaceModules.slice(1) })).status).toBe(409);
+  expect(await count('versions')).toBe(versions);
+
+  const back = await one<{ first_name: string; last_name: string }>(`SELECT first_name, last_name FROM tutees WHERE id = '${TUTEES[4]!.id}'`);
+  const id = await create({
+    empty: true,
+    replaceModules,
+    people: [{ name: 'Sample Fresh', email: 'sample.fresh@student.ateneo.edu', role: 'tutor' }],
+    tutees: [{ lastName: 'Sample', firstName: 'Fresh', grade: 5 }, { lastName: back.last_name, firstName: back.first_name, grade: 6 }],
+    keepTiers: true, // there is nobody to keep them for
+  });
+  expect(await picture(open)).toBe(before);
+  expect(await one(`SELECT copied_from FROM versions WHERE id = ${id}`)).toEqual({ copied_from: null });
+  expect(await count(`version_members WHERE version_id = ${id}`)).toBe(2); // the ERDA deputy and the new tutor
+  const enrolled = await rows<{ tutee_id: string }>(`SELECT tutee_id FROM enrollments WHERE version_id = ${id}`);
+  expect(enrolled).toHaveLength(2);
+  expect(enrolled.some((e) => e.tutee_id === TUTEES[4]!.id)).toBe(true); // keeps their profile
+  expect(await count(`placements WHERE version_id = ${id}`)).toBe(0);
+  expect(await count(`modules WHERE version_id = ${id} AND title LIKE 'New %' AND objectives = '{}'`)).toBe(18);
+  expect(await count(`module_files f JOIN modules m ON m.id = f.module_id WHERE m.version_id = ${id}`)).toBe(0);
+  expect(await count(`form_options WHERE version_id = ${id}`)).toBe(await count(`form_options WHERE version_id = ${open}`));
+  // The tiers use the same module numbers, and a tutee can be set up.
+  const lessons = (v: number) => rows(`SELECT l.subject, l.tier, l.grade, l.lesson, l.continued, m.number FROM path_lessons l
+    JOIN modules m ON m.id = l.module_id AND m.version_id = l.version_id WHERE l.version_id = ${v} ORDER BY 1, 2, 3, 4`);
+  expect(await lessons(id)).toEqual(await lessons(open));
+  const res = await api.app.request(`/api/v/${id}/tutees/${TUTEES[4]!.id}/tier`, {
+    method: 'PUT', headers: { cookie: who.next!, 'Content-Type': 'application/json' }, body: JSON.stringify({ subject: 'math', tier: 'basic', lesson: 1 }),
+  }, env);
+  expect(res.status).toBe(204);
 });

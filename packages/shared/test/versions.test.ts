@@ -60,7 +60,7 @@ describe('normalizeJoinCode', () => {
 
 describe('createVersionSchema', () => {
   const GOOD = {
-    copyFrom: 1, name: ' 2627 Second Term ', startsOn: '2027-02-06', endsOn: '2027-05-29',
+    copyFrom: 1, empty: false, name: ' 2627 Second Term ', startsOn: '2027-02-06', endsOn: '2027-05-29',
     deputies: { ERDA: ' Sample.One@student.ateneo.edu', DEE: '', DLR: null }, newSchoolYear: false, keepTiers: true,
     replaceModules: [], people: [], leaveOutTutors: [], tutees: [], leaveOutTutees: [],
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readPeople, readTutees } from '../src/index.ts';
+import { readPeople, readTitles, readTutees } from '../src/index.ts';
 
 describe('readPeople', () => {
   it('reads commas, tabs, blank lines and names with commas', () => {
@@ -41,4 +41,8 @@ describe('readTutees', () => {
     expect(readTutees('Sample, Ana, 5, extra').problem).toBe('Line 1: write it as Last name, First name, Grade.');
     expect(readTutees('Sample, Ana, 5\nSample, Ben, 7').problem).toBe('Line 2: the grade must be 5 or 6.');
   });
+});
+
+it('reads titles in order, without the numbers in front', () => {
+  expect(readTitles('1. Number Sense\n\n 2) Addition \r\n3-digit numbers')).toEqual(['Number Sense', 'Addition', '3-digit numbers']);
 });

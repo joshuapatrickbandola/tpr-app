@@ -90,8 +90,8 @@ export function VersionPage({ versionId, canManageCode }: { versionId: number; c
         <ul className="list">
           <Check label="Modules" done={modules > 0} about={`${modules} modules`} />
           <Check label="Deputies" done={deputies === 3} about={`${deputies} of 3 divisions have one`} />
-          <Check label="Tutors and pools" done={people > 0} about={`${people} people`} />
-          <Check label="Tutees" done={tutees > 0} about={`${tutees} tutees`} />
+          <Check label="Tutors and pools" done={people > 0} about={people === 1 ? '1 person' : `${people} people`} />
+          <Check label="Tutees" done={tutees > 0} about={tutees === 1 ? '1 tutee' : `${tutees} tutees`} />
           <Check label="Tiers" done={tutees > 0 && needTiers === 0} about={needTiers > 0 ? `${needTiers} without one in both subjects` : 'Needed before the first session'} />
           <Check label="Groups" done={tutees > 0 && needGroups === 0} about={needGroups > 0 ? `${needGroups} without one in both subjects` : 'Needed before the first session'} />
         </ul>

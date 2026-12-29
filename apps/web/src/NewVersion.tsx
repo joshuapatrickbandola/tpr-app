@@ -3,6 +3,7 @@ import {
   createdVersionSchema,
   createVersionSchema,
   readPeople,
+  readTitles,
   readTutees,
   type CopyPreview,
   type CreateVersion,
@@ -18,6 +19,7 @@ const STEPS = ['Details', 'Modules', 'Tutors and staff', 'Tutees', 'Review'];
 
 interface Typed {
   name: string;
+  empty: boolean;
   startsOn: string;
   endsOn: string;
   ERDA: string;
@@ -25,6 +27,9 @@ interface Typed {
   DLR: string;
   /** New titles, by the ID of the module they replace */
   newTitles: Record<number, string>;
+  /** For an empty version: every title, one per line */
+  math: string;
+  english: string;
   people: string;
   tutees: string;
   /** IDs of returning tutors and tutees */
@@ -32,9 +37,9 @@ interface Typed {
   newSchoolYear: boolean | null;
   keepTiers: boolean | null;
 }
-const EMPTY: Typed = { name: '', startsOn: '', endsOn: '', ERDA: '', DEE: '', DLR: '', newTitles: {}, people: '', tutees: '', leaveOut: [], newSchoolYear: null, keepTiers: null };
+const EMPTY: Typed = { name: '', empty: false, startsOn: '', endsOn: '', ERDA: '', DEE: '', DLR: '', newTitles: {}, math: '', english: '', people: '', tutees: '', leaveOut: [], newSchoolYear: null, keepTiers: null };
 
-/** S17. For now it copies the version it was opened from. */
+/** S17. It copies the version it was opened from, or starts empty. */
 export function NewVersion({ versionId }: { versionId: number }) {
   const { data, error, retry } = useLoad(`/v/${versionId}/copy-preview`, copyPreviewSchema, false, { keepFirst: true });
   const [step, setStep] = useState(0);
@@ -60,28 +65,41 @@ function Wizard({ versionId, from, step, onStep }: { versionId: number; from: Co
   };
   const toggle = (id: string) =>
     change({ leaveOut: typed.leaveOut.includes(id) ? typed.leaveOut.filter((other) => other !== id) : [...typed.leaveOut, id] });
+  const titled = (['math', 'english'] as const).map((subject) => ({
+    subject,
+    old: from.modules.filter((m) => m.subject === subject),
+    titles: readTitles(typed[subject]),
+  }));
+  const wrongCount = typed.empty ? titled.find(({ old, titles }) => titles.length !== old.length) : undefined;
+  const newModules = typed.empty
+    ? titled.flatMap(({ old, titles }) => old.flatMap(({ id }, i) => (titles[i] ? [{ id, title: titles[i] }] : [])))
+    : Object.entries(typed.newTitles).map(([id, title]) => ({ id: Number(id), title }));
   const people = readPeople(typed.people);
   const tutees = readTutees(typed.tutees);
   const leftOut = (list: { id: string }[]) => list.map(({ id }) => id).filter((id) => typed.leaveOut.includes(id));
   const body = {
     copyFrom: versionId,
+    empty: typed.empty,
     name: typed.name,
     startsOn: typed.startsOn,
     endsOn: typed.endsOn,
     deputies: { ERDA: typed.ERDA, DEE: typed.DEE, DLR: typed.DLR },
-    replaceModules: Object.entries(typed.newTitles).map(([id, title]) => ({ id: Number(id), title })),
+    replaceModules: newModules,
     people: people.rows ?? [],
     leaveOutTutors: leftOut(from.tutors),
     tutees: tutees.rows ?? [],
     leaveOutTutees: leftOut(from.tutees),
-    newSchoolYear: typed.newSchoolYear,
-    keepTiers: typed.keepTiers,
+    // An empty version has no returning tutees to ask about.
+    newSchoolYear: typed.empty ? false : typed.newSchoolYear,
+    keepTiers: typed.empty ? false : typed.keepTiers,
   };
   const checked = createVersionSchema.safeParse(body);
 
   /** The first problem with this step's answers. Later steps aren't filled in yet. */
   function problemHere(): string | undefined {
-    const unread = [null, null, people.problem, tutees.problem][step];
+    const count =
+      wrongCount && `Type ${wrongCount.old.length} ${SUBJECTS[wrongCount.subject]} modules, one per line. You have ${wrongCount.titles.length}.`;
+    const unread = [null, count, people.problem, tutees.problem][step];
     if (unread) return unread;
     if (checked.success) return undefined;
     const fields = [['name', 'startsOn', 'endsOn'], ['replaceModules'], ['deputies', 'people'], ['newSchoolYear', 'keepTiers', 'tutees']][step] ?? [];
@@ -125,13 +143,43 @@ function Wizard({ versionId, from, step, onStep }: { versionId: number; from: Co
               <input type="date" value={typed.endsOn} onChange={(e) => change({ endsOn: e.target.value })} />
             </label>
           </div>
+          <PickOne
+            question="Start from"
+            wide
+            options={[
+              { value: 'copy', label: `A copy of ${from.name}` },
+              { value: 'empty', label: 'An empty version' },
+            ]}
+            value={typed.empty ? 'empty' : 'copy'}
+            onPick={(value) => change({ empty: value === 'empty' })}
+          />
           <p className="mute">
-            This copies {from.name}: its modules, PDFs, tutors and tutees. It never copies reports, attendance, assignments or comments, and
-            it doesn't change {from.name}.
+            {typed.empty
+              ? `An empty version has no modules, PDFs, tutors or tutees yet. You add them in the next steps. The report questions stay the same as in ${from.name}.`
+              : `A copy brings modules, PDFs, tutors and tutees. It never brings reports, attendance, assignments or comments, and it doesn't change ${from.name}.`}
           </p>
         </>
       )}
-      {step === 1 && <ModulesStep modules={from.modules} newTitles={typed.newTitles} onChange={(newTitles) => change({ newTitles })} />}
+      {step === 1 && typed.empty && (
+        <>
+          <p className="mute">
+            Type the titles in order. Each tier uses the same module numbers as in {from.name}, so Math Foundational is modules 1 to 6. PDFs
+            and objectives are added later.
+          </p>
+          {titled.map(({ subject, old, titles }) => (
+            <label key={subject}>
+              <span>
+                {SUBJECTS[subject]} modules{' '}
+                <small>
+                  One per line, {titles.length} of {old.length}
+                </small>
+              </span>
+              <textarea rows={old.length} value={typed[subject]} onChange={(e) => change({ [subject]: e.target.value })} autoComplete="off" />
+            </label>
+          ))}
+        </>
+      )}
+      {step === 1 && !typed.empty && <ModulesStep modules={from.modules} newTitles={typed.newTitles} onChange={(newTitles) => change({ newTitles })} />}
       {step === 2 && (
         <>
           {(['ERDA', 'DEE', 'DLR'] as const).map((division) => (
@@ -156,53 +204,59 @@ function Wizard({ versionId, from, step, onStep }: { versionId: number; from: Co
             </span>
             <textarea value={typed.people} onChange={(e) => change({ people: e.target.value })} placeholder="Name, email, tutor or DEE pool" autoComplete="off" />
           </label>
-          <ReturningTutors tutors={from.tutors} leaveOut={typed.leaveOut} onToggle={toggle} />
+          {!typed.empty && <ReturningTutors tutors={from.tutors} leaveOut={typed.leaveOut} onToggle={toggle} />}
         </>
       )}
       {step === 3 && (
         <>
-          <PickOne
-            question="Is this a new school year?"
-            wide
-            options={[
-              { value: 'no', label: 'No, keep the same grades' },
-              { value: 'yes', label: 'Yes, Grade 5 moves to Grade 6 and Grade 6 leaves' },
-            ]}
-            value={typed.newSchoolYear === null ? null : typed.newSchoolYear ? 'yes' : 'no'}
-            onPick={(value) => change({ newSchoolYear: value === 'yes' })}
-          />
-          <PickOne
-            question="Tiers"
-            wide
-            options={[
-              { value: 'later', label: 'Set them after a new DiagFerence' },
-              { value: 'keep', label: 'Keep current tiers, starting at lesson 1' },
-            ]}
-            value={typed.keepTiers === null ? null : typed.keepTiers ? 'keep' : 'later'}
-            onPick={(value) => change({ keepTiers: value === 'keep' })}
-          />
+          {!typed.empty && (
+            <>
+              <PickOne
+                question="Is this a new school year?"
+                wide
+                options={[
+                  { value: 'no', label: 'No, keep the same grades' },
+                  { value: 'yes', label: 'Yes, Grade 5 moves to Grade 6 and Grade 6 leaves' },
+                ]}
+                value={typed.newSchoolYear === null ? null : typed.newSchoolYear ? 'yes' : 'no'}
+                onPick={(value) => change({ newSchoolYear: value === 'yes' })}
+              />
+              <PickOne
+                question="Tiers"
+                wide
+                options={[
+                  { value: 'later', label: 'Set them after a new DiagFerence' },
+                  { value: 'keep', label: 'Keep current tiers, starting at lesson 1' },
+                ]}
+                value={typed.keepTiers === null ? null : typed.keepTiers ? 'keep' : 'later'}
+                onPick={(value) => change({ keepTiers: value === 'keep' })}
+              />
+            </>
+          )}
           <label>
             <span>
               Add new tutees <small>One per line, with their grade in this version</small>
             </span>
             <textarea value={typed.tutees} onChange={(e) => change({ tutees: e.target.value })} placeholder="Last name, First name, Grade" autoComplete="off" />
           </label>
-          <section>
-            <h2>Returning tutees</h2>
-            <ul className="list">
-              {from.tutees
-                .filter((t) => !(typed.newSchoolYear && t.grade === 6))
-                .map((t) => (
-                  <Keep
-                    key={t.id}
-                    name={`${t.lastName}, ${t.firstName}`}
-                    about={`Grade ${typed.newSchoolYear ? 6 : t.grade}`}
-                    kept={!typed.leaveOut.includes(t.id)}
-                    onToggle={() => toggle(t.id)}
-                  />
-                ))}
-            </ul>
-          </section>
+          {!typed.empty && (
+            <section>
+              <h2>Returning tutees</h2>
+              <ul className="list">
+                {from.tutees
+                  .filter((t) => !(typed.newSchoolYear && t.grade === 6))
+                  .map((t) => (
+                    <Keep
+                      key={t.id}
+                      name={`${t.lastName}, ${t.firstName}`}
+                      about={`Grade ${typed.newSchoolYear ? 6 : t.grade}`}
+                      kept={!typed.leaveOut.includes(t.id)}
+                      onToggle={() => toggle(t.id)}
+                    />
+                  ))}
+              </ul>
+            </section>
+          )}
         </>
       )}
       {step === 4 && checked.success && <Review from={from} plan={checked.data} />}
@@ -337,23 +391,24 @@ function ReturningTutors({ tutors, leaveOut, onToggle }: { tutors: CopyPreview['
 }
 
 function Review({ from, plan }: { from: CopyPreview; plan: CreateVersion }) {
-  const { deputies, people, newSchoolYear, keepTiers } = plan;
+  const { deputies, people, empty, newSchoolYear, keepTiers } = plan;
   // Someone returning who also has a new role is counted once.
   const given = [...Object.values(deputies), ...people.map((p) => p.email)];
-  const returning = from.tutors.filter((t) => !plan.leaveOutTutors.includes(t.id) && !given.includes(t.email)).length;
+  const returning = empty ? 0 : from.tutors.filter((t) => !plan.leaveOutTutors.includes(t.id) && !given.includes(t.email)).length;
   const newTutors = people.filter((p) => p.role === 'tutor').length;
-  const kept = from.tutees.filter((t) => !plan.leaveOutTutees.includes(t.id) && !(newSchoolYear && t.grade === 6));
+  const kept = empty ? [] : from.tutees.filter((t) => !plan.leaveOutTutees.includes(t.id) && !(newSchoolYear && t.grade === 6));
   const grades = [...kept.map((t) => (newSchoolYear ? 6 : t.grade)), ...plan.tutees.map((t) => t.grade)];
   const inGrade = (grade: number) => grades.filter((g) => g === grade).length;
+  const withNew = (all: number, added: number) => (empty || added === 0 ? String(all) : `${all}, with ${added} on your new list`);
   const rows = [
-    ['Copied from', from.name],
-    ['Modules', `${from.modules.length}, with ${plan.replaceModules.length} replaced`],
+    empty ? ['Starts from', 'An empty version'] : ['Copied from', from.name],
+    ['Modules', empty ? `${from.modules.length}, all new` : `${from.modules.length}, with ${plan.replaceModules.length} replaced`],
     ['ERDA deputy', deputies.ERDA],
     ['DEE deputy', deputies.DEE ?? 'Not set yet'],
     ['DLR deputy', deputies.DLR ?? 'Not set yet'],
-    ['Tutors', `${returning + newTutors}, with ${newTutors} on your new list`],
+    ['Tutors', withNew(returning + newTutors, newTutors)],
     ['Pools', String(people.length - newTutors)],
-    ['Tutees', `${grades.length}, with ${plan.tutees.length} on your new list`],
+    ['Tutees', withNew(grades.length, plan.tutees.length)],
     ['Grades', `${inGrade(5)} in Grade 5, ${inGrade(6)} in Grade 6`],
     ['Tiers', keepTiers ? 'Kept for returning tutees, starting at lesson 1' : 'Set later'],
     ['Groups', 'Set after the tiers'],

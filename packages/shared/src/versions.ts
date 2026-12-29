@@ -93,6 +93,8 @@ export const createVersionSchema = z
   .object({
     /** The version it copies. */
     copyFrom: z.number().int().positive(),
+    /** Takes only the form choices and the tiers' module numbers. Every module then needs a new title in `replaceModules`. */
+    empty: z.boolean(),
     name: z.string().trim().min(1, 'Give the version a name.').max(60),
     startsOn: z.iso.date('Pick a start date.'),
     endsOn: z.iso.date('Pick an end date.'),
@@ -106,7 +108,7 @@ export const createVersionSchema = z
       }),
     /** Old modules that a new one takes the place of, in every tier. It starts without PDFs or objectives. */
     replaceModules: z
-      .array(z.object({ id: z.number().int().positive(), title: z.string().trim().min(1, 'Type a title for each new module, or keep the old one.').max(120) }))
+      .array(z.object({ id: z.number().int().positive(), title: z.string().trim().min(1, 'Type a title for each new module, or keep the old one.').max(120, 'Keep each title under 120 letters.') }))
       .max(100)
       .refine((list) => new Set(list.map((m) => m.id)).size === list.length, 'A module can only be replaced once.'),
     /** Added to the returning tutors. Someone who is both takes the role given here. */

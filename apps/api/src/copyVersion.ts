@@ -44,7 +44,7 @@ async function findProfiles(db: Database, input: CreateVersion): Promise<{ ids: 
   const ids: string[] = [];
   for (const { firstName, lastName } of input.tutees) {
     const same = known.filter((k) => k.name === `${firstName} ${lastName}`.toLowerCase());
-    if (same.some((k) => !k.left && !input.leaveOutTutees.includes(k.id) && !(input.newSchoolYear && k.grade === 6))) {
+    if (!input.empty && same.some((k) => !k.left && !input.leaveOutTutees.includes(k.id) && !(input.newSchoolYear && k.grade === 6))) {
       return { problem: `${firstName} ${lastName} is already coming along. Go back and take them off the list of new tutees.` };
     }
     ids.push(same[0]?.id ?? crypto.randomUUID());
@@ -55,6 +55,7 @@ async function findProfiles(db: Database, input: CreateVersion): Promise<{ ids: 
 /**
  * Saves a draft copied from another version, in one statement, so it is all saved or not at all.
  * The old version is only read. Reports, attendance, assignments, sessions, comments and feedback stay behind.
+ * An empty version takes only the form choices and the tiers' module numbers.
  * PDFs aren't copied: both versions point to the same file until someone replaces one, which adds a new file.
  */
 export async function createVersion(db: Database, userId: string, input: CreateVersion): Promise<CreateResult> {
@@ -65,12 +66,19 @@ export async function createVersion(db: Database, userId: string, input: CreateV
   });
   const added = input.people.map(({ name, email, role }) => ({ division: divisionOf(role), email, kind: role === 'tutor' ? null : 'pool', name }));
   const people = [...deputies, ...added];
+  if (input.empty) {
+    const untitled = await select(db, 'SELECT id FROM modules WHERE version_id = $1 AND id <> ALL ($2::int[]) LIMIT 1', [
+      input.copyFrom,
+      input.replaceModules.map((m) => m.id),
+    ]);
+    if (untitled.length > 0) return { problem: 'Type a title for every module.' };
+  }
   const profiles = await findProfiles(db, input);
   if ('problem' in profiles) return profiles;
   const rows = await select<{ id: number }>(
     db,
     `WITH v AS (
-       INSERT INTO versions (name, starts_on, ends_on, copied_from, created_by) VALUES ($2, $3::date, $4::date, $1, $5::uuid) RETURNING id
+       INSERT INTO versions (name, starts_on, ends_on, copied_from, created_by) VALUES ($2, $3::date, $4::date, CASE WHEN NOT $20::boolean THEN $1::int END, $5::uuid) RETURNING id
      ), people AS (
        INSERT INTO users (email, full_name) SELECT * FROM unnest($6::text[], $10::text[])
        ON CONFLICT (email) DO UPDATE SET email = excluded.email RETURNING id, email
@@ -82,7 +90,7 @@ export async function createVersion(db: Database, userId: string, input: CreateV
        INSERT INTO version_members (version_id, user_id)
        SELECT v.id, m.user_id FROM v, version_members m
        WHERE m.version_id = $1 AND m.division IS NULL AND m.removed_at IS NULL AND m.user_id NOT IN (SELECT id FROM people)
-         AND m.user_id <> ALL ($12::uuid[])
+         AND m.user_id <> ALL ($12::uuid[]) AND NOT $20::boolean
      ), added AS (
        INSERT INTO modules (version_id, subject, number, title, objectives)
        SELECT v.id, m.subject, m.number, coalesce(new.title, m.title), CASE WHEN new.id IS NULL THEN m.objectives ELSE '{}' END
@@ -111,6 +119,7 @@ export async function createVersion(db: Database, userId: string, input: CreateV
        -- In a new school year, Grade 5 becomes Grade 6 and Grade 6 leaves.
        SELECT tutee_id, CASE WHEN $8::boolean THEN 6 ELSE grade END AS grade FROM enrollments
        WHERE version_id = $1 AND left_at IS NULL AND NOT ($8::boolean AND grade = 6) AND tutee_id <> ALL ($13::uuid[])
+         AND NOT $20::boolean
      ), profiles AS (
        INSERT INTO tutees (id, first_name, last_name) SELECT * FROM unnest($14::uuid[], $15::text[], $16::text[])
        ON CONFLICT (id) DO UPDATE SET id = excluded.id RETURNING id
@@ -135,7 +144,7 @@ export async function createVersion(db: Database, userId: string, input: CreateV
       people.map((p) => p.email), people.map((p) => p.division), input.newSchoolYear, input.keepTiers,
       people.map((p) => p.name), people.map((p) => p.kind), input.leaveOutTutors, input.leaveOutTutees,
       profiles.ids, input.tutees.map((t) => t.firstName), input.tutees.map((t) => t.lastName), input.tutees.map((t) => t.grade),
-      input.replaceModules.map((m) => m.id), input.replaceModules.map((m) => m.title),
+      input.replaceModules.map((m) => m.id), input.replaceModules.map((m) => m.title), input.empty,
     ],
   ).catch((error: { code?: string; constraint?: string }) => {
     if (error.code === '23505' && error.constraint === 'versions_name_key') return [];

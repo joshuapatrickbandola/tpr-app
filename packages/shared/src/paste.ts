@@ -34,6 +34,14 @@ function readLines<T>(text: string, read: (cells: string[]) => T | string): Past
   return { rows, problem: null };
 }
 
+/** One title per line, in order. A number in front, such as "3." or "3)", is dropped. */
+export function readTitles(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/^\d+[.)]\s*/, ''))
+    .filter(Boolean);
+}
+
 /** "Name, email, role". A name may have commas in it. Without a role they are a tutor. */
 export function readPeople(text: string): Pasted<NewPerson> {
   return readLines(text, (cells) => {
