@@ -10,14 +10,16 @@
     "role": "node --env-file=../apps/api/.dev.vars seed/run.ts role",
     "day": "node --env-file=../apps/api/.dev.vars seed/run.ts day",
     "backup": "node --env-file=../apps/api/.dev.vars backup/run.ts backup",
-    "restore": "node --env-file=../apps/api/.dev.vars backup/run.ts restore"
+    "restore": "node --env-file=../apps/api/.dev.vars backup/run.ts restore",
+    "restore-files": "node --env-file=../apps/api/.dev.vars backup/run.ts restore-files"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "node-pg-migrate": "^9.0.1",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "wrangler": "^4.177.0"
   },
   "dependencies": {
     "@tpr/shared": "*"

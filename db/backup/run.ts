@@ -1,15 +1,17 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, isAbsolute } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { runner } from 'node-pg-migrate';
 import pg from 'pg';
-import { differences, listTables, loadBackup, lock, readBackup, unlock, type Backup } from './backup.ts';
+import { getPlatformProxy } from 'wrangler';
+import { DATABASE_FILE, differences, listTables, loadBackup, pack, readBackup, unpack, type Backup } from './backup.ts';
+import { filesIn, returnFiles, saveFiles, type Bucket } from './files.ts';
 
 const MIGRATIONS = fileURLToPath(new URL('../migrations/', import.meta.url));
 /** Git ignores this folder. */
 const EXPORTS = fileURLToPath(new URL('../../exports/', import.meta.url));
-const ENDING = '.tprbackup';
+const CONFIG = fileURLToPath(new URL('../../apps/api/wrangler.jsonc', import.meta.url));
 
 function setting(name: string): string {
   const value = process.env[name];
@@ -25,6 +27,24 @@ async function connected<T>(url: string, work: (db: pg.Client) => Promise<T>): P
   } finally {
     await db.end().catch(() => {});
   }
+}
+
+/** Uses the bucket that "npm run dev" uses, through the Cloudflare account signed in to wrangler. */
+async function withBucket<T>(work: (bucket: Bucket) => Promise<T>): Promise<T> {
+  const { env, dispose } = await getPlatformProxy<{ FILES: Bucket }>({ configPath: CONFIG, envFiles: [], persist: false });
+  try {
+    return await work(env.FILES);
+  } finally {
+    await dispose();
+  }
+}
+
+/** The chosen backup folder, or the newest. One that stopped halfway has no database file, so it doesn't count. */
+function findBackup(chosen: string | undefined): string {
+  const folders = existsSync(EXPORTS) ? readdirSync(EXPORTS).filter((name) => existsSync(join(EXPORTS, name, DATABASE_FILE))) : [];
+  const name = chosen ? folders.find((f) => f === basename(chosen)) : folders.sort().at(-1);
+  if (!name) throw new Error(chosen ? `There is no backup called ${basename(chosen)} in the exports folder.` : 'There is no backup in the exports folder.');
+  return join(EXPORTS, name);
 }
 
 /** Restores the backup into a temporary database in memory, to be sure it works. */
@@ -55,25 +75,28 @@ async function backUp(): Promise<void> {
   const password = setting('BACKUP_PASSWORD');
   if (password.length < 12) throw new Error('Make BACKUP_PASSWORD at least 12 characters long.');
   const backup = await connected(setting('DATABASE_URL'), (db) => readBackup(db));
-  const file = lock(backup, password);
-  await tryOut(unlock(file, password));
-  mkdirSync(EXPORTS, { recursive: true });
-  // Like 2026-12-29-140500, so the names sort by time.
+  const file = pack(backup, password);
+  await tryOut(unpack(file, password));
+  // Like tpr-2026-12-29-140500, so the names sort by time.
   const time = new Date(backup.takenAt).toLocaleString('sv-SE', { timeZone: 'Asia/Manila' }).replaceAll(':', '').replace(' ', '-');
-  const path = `${EXPORTS}tpr-${time}${ENDING}`;
-  writeFileSync(path, file, { flag: 'wx' }); // never over another backup
+  const folder = join(EXPORTS, `tpr-${time}`);
+  mkdirSync(EXPORTS, { recursive: true });
+  mkdirSync(folder); // fails if it exists, so it never goes over another backup
+  const keys = filesIn(backup);
+  const { missing, bytes } = keys.length > 0 ? await withBucket((bucket) => saveFiles(bucket, folder, keys, password)) : { missing: [], bytes: 0 };
+  writeFileSync(join(folder, DATABASE_FILE), file, { flag: 'wx' }); // last, because it marks the backup as finished
   console.log(`Backed up ${describe(backup)}`);
-  console.log('Tested: it was restored into a temporary database, and every record matched.');
-  console.log(`Saved in exports/${basename(path)} (${Math.ceil(file.length / 1024)} KB). Photos and PDFs are not in it.`);
+  console.log(`Photos and PDFs: ${keys.length - missing.length} (${(bytes / 1024 / 1024).toFixed(1)} MB)`);
+  if (missing.length > 0) console.log(`In the app's records but not in Cloudflare: ${missing.length}\n  ${missing.join('\n  ')}`);
+  console.log('Tested: the records were restored into a temporary database and matched, and every photo and PDF opened.');
+  console.log(`Saved in exports/${basename(folder)}`);
 }
 
 async function restore(chosen: string | undefined): Promise<void> {
   const password = setting('BACKUP_PASSWORD');
   const url = setting('RESTORE_DATABASE_URL');
-  const newest = readdirSync(EXPORTS, { withFileTypes: true }).map((f) => f.name).filter((n) => n.endsWith(ENDING)).sort().at(-1);
-  const name = chosen ?? newest;
-  if (!name) throw new Error('There is no backup in the exports folder.');
-  const backup = unlock(readFileSync(isAbsolute(name) ? name : `${EXPORTS}${basename(name)}`), password);
+  const folder = findBackup(chosen);
+  const backup = unpack(readFileSync(join(folder, DATABASE_FILE)), password);
   await connected(url, async (db) => {
     if ((await listTables(db)).length > 0) throw new Error('RESTORE_DATABASE_URL already has tables, so nothing was changed. Use a new, empty database.');
     const migrate = (count?: number) =>
@@ -85,15 +108,26 @@ async function restore(chosen: string | undefined): Promise<void> {
     mustMatch(backup, await readBackup(db));
     await migrate();
   });
-  console.log(`Restored ${basename(name)}, from ${describe(backup)}`);
+  console.log(`Restored ${basename(folder)}, from ${describe(backup)}`);
   console.log('Every record matched. Everyone has to sign in again when the app uses this database.');
+}
+
+/** Puts lost photos and PDFs back in the app's bucket. The app's records now decide which ones it needs. */
+async function restoreFiles(chosen: string | undefined): Promise<void> {
+  const password = setting('BACKUP_PASSWORD');
+  const folder = findBackup(chosen);
+  const keys = filesIn(await connected(setting('DATABASE_URL'), (db) => readBackup(db)));
+  const { returned, there, notInBackup } = await withBucket((bucket) => returnFiles(bucket, folder, keys, password));
+  console.log(`Using ${basename(folder)}. Photos and PDFs already in Cloudflare: ${there}. Put back: ${returned.length}.`);
+  if (notInBackup.length > 0) console.log(`Lost, and not in this backup: ${notInBackup.length}\n  ${notInBackup.join('\n  ')}`);
 }
 
 const [command, choice] = process.argv.slice(2);
 try {
   if (command === 'backup') await backUp();
   else if (command === 'restore') await restore(choice);
-  else throw new Error('Use "backup" or "restore".');
+  else if (command === 'restore-files') await restoreFiles(choice);
+  else throw new Error('Use "backup", "restore" or "restore-files".');
 } catch (error) {
   // The message only, because connection errors can carry the database password.
   console.error(error instanceof Error ? error.message : 'Something went wrong.');

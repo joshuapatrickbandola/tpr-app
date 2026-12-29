@@ -1,6 +1,6 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { differences, loadBackup, lock, readBackup, unlock, type Backup } from '../backup/backup.ts';
+import { differences, loadBackup, pack, readBackup, unpack, type Backup } from '../backup/backup.ts';
 import { STAFF, TUTEES } from '../seed/people.ts';
 import { OPEN_VERSION, seed } from '../seed/seed.ts';
 import { createTestDatabase } from './database.ts';
@@ -29,7 +29,7 @@ afterAll(() => from.close());
 
 it('brings back every record exactly, and new records get new numbers', async () => {
   const to = await createTestDatabase();
-  await loadBackup(to, unlock(lock(backup, PASSWORD), PASSWORD));
+  await loadBackup(to, unpack(pack(backup, PASSWORD), PASSWORD));
   const again = await readBackup(to, []);
   expect(Object.values(again.tables).flat().length).toBeGreaterThan(1500);
   expect(differences(backup, again)).toEqual([]);
@@ -70,13 +70,13 @@ it('notices one changed, missing or extra record', () => {
 });
 
 it('locks the file, and opens it only whole and with the right password', () => {
-  const file = lock(backup, PASSWORD);
+  const file = pack(backup, PASSWORD);
   expect(file.includes(TUTEES[0]!.last_name)).toBe(false);
-  expect(lock(backup, PASSWORD).equals(file)).toBe(false);
-  expect(() => unlock(file, 'another password')).toThrow(/password is wrong/);
+  expect(pack(backup, PASSWORD).equals(file)).toBe(false);
+  expect(() => unpack(file, 'another password')).toThrow(/password is wrong/);
   const damaged = Buffer.from(file);
   damaged[damaged.length - 1]! ^= 1;
-  expect(() => unlock(damaged, PASSWORD)).toThrow(/damaged/);
-  expect(() => unlock(file.subarray(0, 60), PASSWORD)).toThrow(/damaged/);
-  expect(() => unlock(Buffer.from('hello'), PASSWORD)).toThrow(/isn't a TPR backup/);
+  expect(() => unpack(damaged, PASSWORD)).toThrow(/damaged/);
+  expect(() => unpack(file.subarray(0, 60), PASSWORD)).toThrow(/damaged/);
+  expect(() => unpack(Buffer.from('hello'), PASSWORD)).toThrow(/isn't a TPR backup/);
 });

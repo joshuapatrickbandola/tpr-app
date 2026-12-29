@@ -1,6 +1,6 @@
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Database } from '../seed/seed.ts';
+import { lock, unlock } from './lock.ts';
 
 export interface Backup {
   takenAt: string;
@@ -111,31 +111,8 @@ export function differences(a: Backup, b: Backup): string[] {
   return [...tables, ...counters];
 }
 
-const START = Buffer.from('TPR-BACKUP-1');
-const [SALT, IV, TAG] = [16, 12, 16];
-const keyFrom = (password: string, salt: Buffer) => scryptSync(password, salt, 32, { N: 2 ** 17, r: 8, p: 1, maxmem: 2 ** 28 });
+/** Its name inside a backup folder. */
+export const DATABASE_FILE = 'database.tprbackup';
 
-/** Compresses a backup and locks it with the password. */
-export function lock(backup: Backup, password: string): Buffer {
-  const salt = randomBytes(SALT);
-  const iv = randomBytes(IV);
-  const cipher = createCipheriv('aes-256-gcm', keyFrom(password, salt), iv);
-  cipher.setAAD(START);
-  const inside = Buffer.concat([cipher.update(gzipSync(JSON.stringify(backup))), cipher.final()]);
-  return Buffer.concat([START, salt, iv, cipher.getAuthTag(), inside]);
-}
-
-export function unlock(file: Buffer, password: string): Backup {
-  let at = START.length;
-  if (!file.subarray(0, at).equals(START)) throw new Error("This isn't a TPR backup file.");
-  const take = (size: number) => file.subarray(at, (at += size));
-  const [salt, iv, tag] = [take(SALT), take(IV), take(TAG)];
-  try {
-    const decipher = createDecipheriv('aes-256-gcm', keyFrom(password, salt), iv);
-    decipher.setAAD(START);
-    decipher.setAuthTag(tag);
-    return JSON.parse(gunzipSync(Buffer.concat([decipher.update(file.subarray(at)), decipher.final()])).toString()) as Backup;
-  } catch {
-    throw new Error('The password is wrong, or the file is damaged.');
-  }
-}
+export const pack = (backup: Backup, password: string): Buffer => lock(DATABASE_FILE, gzipSync(JSON.stringify(backup)), password);
+export const unpack = (file: Buffer, password: string): Backup => JSON.parse(gunzipSync(unlock(DATABASE_FILE, file, password)).toString()) as Backup;
