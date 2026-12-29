@@ -48,6 +48,7 @@ import { askToJoin, checkCode, enter } from './join';
 import { endLogin, findLogin, findOrCreateUser, startLogin, type User } from './logins';
 import { describeMe, listVersions } from './me';
 import { createVersion, previewCopy } from './copyVersion';
+import { deleteDraft, openDraft } from './drafts';
 import { addMember, decideRequest, getMember, listMembers, saveContact, setRole, type MemberProblem } from './members';
 import { addTutee, editPrivateDetails, editTutee, leaveVersion, setStartingTier, type TuteeProblem } from './manageTutees';
 import { listMyModules } from './modules';
@@ -87,6 +88,12 @@ const CODE_ERRORS = {
   wrong: { status: 404, error: "That code doesn't match an open version. Check it with your ERDA." },
   too_many: { status: 429, error: 'Too many tries. Wait 15 minutes, then try again.' },
 } as const;
+
+const DRAFT_ERRORS = {
+  not_draft: 'This version is no longer a draft. Go back and open it again.',
+  no_deputy: "This version's ERDA deputy hasn't signed in to the app yet. Ask them to sign in once, then open it. Check their email under Set up people too.",
+  has_records: "Someone has already written reports or comments in this draft, so it can't be deleted.",
+};
 
 const MEMBER_ERRORS: Record<MemberProblem, { status: 404 | 409; error: string }> = {
   missing: { status: 404, error: 'Someone may have changed this already. Go back and open it again.' },
@@ -409,12 +416,26 @@ export function createApp(googleKeys: JWTVerifyGetKey, connect: (url: string) =>
   version.get('/version', async (c) => {
     const { db, access } = c.var;
     if (!can(access.actor, 'seeVersionPage')) return c.json(NOT_FOUND, 404);
-    return c.json(await getVersionPage(db, access.versionId, can(access.actor, 'approvePeople')));
+    return c.json(await getVersionPage(db, access, can(access.actor, 'approvePeople')));
   });
 
   version.get('/copy-preview', async (c) => {
     const { db, access } = c.var;
     return can(access.actor, 'manageVersions') ? c.json(await previewCopy(db, access.versionId)) : c.json(NOT_FOUND, 404);
+  });
+
+  version.post('/open', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'manageVersions')) return c.json(NOT_FOUND, 404);
+    const result = await openDraft(db, access);
+    return result === 'opened' ? c.body(null, 204) : c.json({ error: DRAFT_ERRORS[result] }, 409);
+  });
+
+  version.delete('/draft', async (c) => {
+    const { db, access } = c.var;
+    if (!can(access.actor, 'manageVersions')) return c.json(NOT_FOUND, 404);
+    const result = await deleteDraft(db, c.env.FILES, access);
+    return result === 'deleted' ? c.body(null, 204) : c.json({ error: DRAFT_ERRORS[result] }, 409);
   });
 
   version.post('/code', async (c) => {

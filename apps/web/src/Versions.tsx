@@ -44,7 +44,7 @@ export function Versions({ back, canCreate }: { back: string; canCreate: boolean
 }
 
 /** S18 */
-export function VersionPage({ versionId, canManageCode }: { versionId: number; canManageCode: boolean }) {
+export function VersionPage({ versionId, canManageCode, canManage }: { versionId: number; canManageCode: boolean; canManage: boolean }) {
   const [changes, setChanges] = useState(0);
   const { data, error, retry } = useLoad(`/v/${versionId}/version`, versionPageSchema, false, { refresh: changes });
   const base = `/v/${versionId}`;
@@ -72,6 +72,7 @@ export function VersionPage({ versionId, canManageCode }: { versionId: number; c
           <Link to={`${base}/tutees`} className="button">
             Set up people
           </Link>
+          {canManage && <Draft base={base} name={data.name} onList={data.onList} />}
         </>
       )}
       {status === 'open' && canManageCode && <JoinCode code={data.code ?? null} path={`${base}/code`} onChange={() => setChanges((n) => n + 1)} />}
@@ -97,6 +98,73 @@ export function VersionPage({ versionId, canManageCode }: { versionId: number; c
         </ul>
       </section>
     </Screen>
+  );
+}
+
+/** Opening and deleting a draft. Both ask first, and both start the app over because the person's versions change. */
+function Draft({ base, name, onList }: { base: string; name: string; onList: boolean }) {
+  const [asking, setAsking] = useState<'open' | 'delete'>();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  async function go(work: () => Promise<unknown>, next: string) {
+    setBusy(true);
+    setProblem('');
+    try {
+      await work();
+      window.location.assign(next);
+    } catch (failure) {
+      setProblem(messageOf(failure));
+      setBusy(false);
+    }
+  }
+  const stop = () => {
+    setAsking(undefined);
+    setProblem('');
+  };
+
+  return (
+    <section className="stack">
+      {asking ? (
+        <div className="callout">
+          <b>{asking === 'open' ? `Open ${name}?` : `Delete ${name}?`}</b>
+          <span>
+            {asking === 'delete'
+              ? "This can't be undone. The draft's modules, people list, tiers and groups are deleted. Tutees' profiles and other versions stay."
+              : `This turns on its code so people can join. It can't go back to a draft.${onList ? '' : " You aren't on its list as ERDA, so you can't enter it once it opens. Its own ERDA takes over and shares the code."}`}
+          </span>
+          <div className="actions">
+            <button
+              type="button"
+              className="plain"
+              disabled={busy}
+              onClick={() =>
+                void (asking === 'open'
+                  ? go(() => send(`${base}/open`, {}, 'POST'), onList ? `${base}/version` : '/')
+                  : go(() => send(`${base}/draft`, {}, 'DELETE'), '/'))
+              }
+            >
+              {asking === 'open' ? 'Open it' : 'Delete it'}
+            </button>
+            <button type="button" className="plain" disabled={busy} onClick={stop}>
+              Not now
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="actions">
+          <button type="button" className="plain" onClick={() => setAsking('open')}>
+            Open to users
+          </button>
+          <button type="button" className="plain" onClick={() => setAsking('delete')}>
+            Delete this draft
+          </button>
+        </div>
+      )}
+      <p role="alert" className="error" hidden={!problem}>
+        {problem}
+      </p>
+    </section>
   );
 }
 

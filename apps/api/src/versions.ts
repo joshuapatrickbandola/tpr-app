@@ -15,7 +15,7 @@ export async function listVersionDates(db: Database, versions: Me['versions']): 
 }
 
 /** `withCode` is for people who manage it. */
-export async function getVersionPage(db: Database, versionId: number, withCode: boolean): Promise<VersionPage> {
+export async function getVersionPage(db: Database, { versionId, userId }: { versionId: number; userId: string }, withCode: boolean): Promise<VersionPage> {
   const [row] = await select<VersionPage & { code: string | null }>(
     db,
     `WITH here AS (SELECT tutee_id FROM enrollments WHERE version_id = $1 AND left_at IS NULL),
@@ -31,15 +31,16 @@ export async function getVersionPage(db: Database, versionId: number, withCode: 
             (SELECT count(*)::int FROM here WHERE
                (SELECT count(DISTINCT subject) FROM placements p WHERE p.version_id = $1 AND p.tutee_id = here.tutee_id) < 2) AS "needTiers",
             (SELECT count(*)::int FROM here WHERE
-               (SELECT count(*) FROM group_members gm WHERE gm.tutee_id = here.tutee_id AND gm.round_id = (SELECT id FROM round) AND gm.left_at IS NULL) < 2) AS "needGroups"
+               (SELECT count(*) FROM group_members gm WHERE gm.tutee_id = here.tutee_id AND gm.round_id = (SELECT id FROM round) AND gm.left_at IS NULL) < 2) AS "needGroups",
+            EXISTS (SELECT FROM version_members WHERE version_id = $1 AND user_id = $2 AND division = 'ERDA' AND removed_at IS NULL) AS "onList"
      FROM versions v WHERE v.id = $1`,
-    [versionId],
+    [versionId, userId],
   );
   const { code, ...page } = row!;
   return withCode ? { ...page, code } : page;
 }
 
-function newCode(): string {
+export function newCode(): string {
   let code = '';
   while (code.length < 8) {
     const [byte] = crypto.getRandomValues(new Uint8Array(1));

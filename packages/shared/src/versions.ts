@@ -71,6 +71,8 @@ export const versionPageSchema = z.object({
   /** Tutees without a tier in both subjects, and without a group in both. */
   needTiers: z.number(),
   needGroups: z.number(),
+  /** Whether the person looking is on its list as ERDA, so they can still enter once a draft opens. */
+  onList: z.boolean(),
 });
 export type VersionPage = z.infer<typeof versionPageSchema>;
 

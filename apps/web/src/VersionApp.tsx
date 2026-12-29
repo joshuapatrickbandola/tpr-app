@@ -122,7 +122,7 @@ function Inside({ version, account }: { version: Me['versions'][number]; account
         {isErda && <Route path="more" element={<More versionId={version.id} />} />}
         {actor && can(actor, 'seeVersionPage') && <Route path="versions" element={<Versions back={fromMore ?? '/account'} canCreate={can(actor, 'manageVersions')} />} />}
         {actor && can(actor, 'manageVersions') && <Route path="versions/new" element={<NewVersion versionId={version.id} />} />}
-        {actor && can(actor, 'seeVersionPage') && <Route path="version" element={<VersionPage versionId={version.id} canManageCode={managesPeople} />} />}
+        {actor && can(actor, 'seeVersionPage') && <Route path="version" element={<VersionPage versionId={version.id} canManageCode={managesPeople} canManage={can(actor, 'manageVersions')} />} />}
         {isErda && <Route path="sessions" element={<Sessions versionId={version.id} />} />}
         {isErda && <Route path="assessments" element={<Assessments versionId={version.id} />} />}
         {isErda && <Route path="assessments/:placementId" element={<AssessmentScreen versionId={version.id} />} />}

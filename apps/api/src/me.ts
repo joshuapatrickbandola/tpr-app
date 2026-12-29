@@ -21,7 +21,8 @@ export async function listVersions(db: Database, userId: string): Promise<Me['ve
             m.division, m.staff_kind
      FROM versions v
      LEFT JOIN version_members m ON m.version_id = v.id AND m.user_id = $1 AND m.removed_at IS NULL
-     ORDER BY v.status = 'open' DESC, v.starts_on DESC`,
+     -- The first one is where the app starts, so a term that opened early waits for its first day.
+     ORDER BY v.status = 'open' DESC, v.status = 'open' AND v.starts_on <= (now() AT TIME ZONE 'Asia/Manila')::date DESC, v.starts_on DESC`,
     [userId],
   );
   const versions = rows.map((row) => ({
