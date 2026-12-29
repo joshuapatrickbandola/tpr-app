@@ -1,0 +1,14 @@
+.demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  padding: 0 16px;
+  background: var(--note);
+  border-bottom: 1px solid var(--divider);
+  font-size: 12px;
+}
+.demo-bar button { width: auto; min-height: 44px; padding: 0 4px; background: none; color: inherit; font-size: 12px; text-decoration: underline; }
+.demo-role { width: 100%; min-height: 56px; padding: 10px 6px; background: none; color: inherit; font-weight: 600; text-align: left; display: grid; }
+.demo-role .row-sub { font-weight: 300; }
